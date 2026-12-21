@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+.venv/
+
+# Build output
+dist/
+cdk.out/
+coverage/
+*.tsbuildinfo
+infra/**/*.js
+infra/**/*.d.ts
+backend/dist/
+
+# Python leftovers
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Environment / secrets — never commit real values
+.env
+.env.*
+!.env.example
+
+# Local tooling config (machine-specific paths)
+.claude/
+.mcp.json
+cdk.context.json
+cdk-outputs.json
+
+# OS / editor
+.DS_Store
+*.log
+.vscode/
+.idea/

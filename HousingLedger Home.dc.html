@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F5F2EA;color:#1C2321;font-family:'Public Sans',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:#1F5B4A;text-decoration:none}a:hover{color:#163F34;text-decoration:underline}
+*{box-sizing:border-box}
+</style>
+</helmet>
+
+<div style="min-height:100vh;background:#F5F2EA;">
+
+  <header style="border-bottom:1px solid #DCD6C8;">
+    <div style="max-width:1240px;margin:0 auto;padding:20px clamp(20px,4vw,48px);display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap;">
+      <a href="#" style="display:flex;align-items:center;gap:12px;color:#1C2321;text-decoration:none;">
+        <span style="width:30px;height:30px;border:1.5px solid #1C2321;border-radius:50%;display:grid;place-items:center;">
+          <span style="width:10px;height:10px;background:#1F5B4A;border-radius:2px;"></span>
+        </span>
+        <span style="font-family:'Newsreader',serif;font-size:24px;font-weight:500;letter-spacing:-0.01em;">Housing<span style="font-style:italic;">Ledger</span></span>
+      </a>
+      <nav style="display:flex;align-items:center;gap:28px;font-size:15px;font-weight:500;flex-wrap:wrap;">
+        <a href="#how" style="color:#3E4643;">How it works</a>
+        <a href="#landlords" style="color:#3E4643;">For landlords</a>
+        <a href="#" style="color:#3E4643;">Sign in</a>
+      </nav>
+    </div>
+  </header>
+
+  <section style="max-width:1240px;margin:0 auto;padding:clamp(48px,8vw,104px) clamp(20px,4vw,48px) clamp(56px,8vw,112px);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:clamp(48px,6vw,88px);align-items:center;">
+
+    <div style="display:flex;flex-direction:column;gap:32px;">
+      <div style="display:flex;align-items:center;gap:12px;font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#1F5B4A;">
+        <span style="width:28px;height:1px;background:#1F5B4A;"></span>
+        <span>For social housing in England · Awaab's Law ready</span>
+      </div>
+      <h1 style="margin:0;font-family:'Newsreader',serif;font-weight:400;font-size:clamp(46px,6.4vw,84px);line-height:1.0;letter-spacing:-0.025em;text-wrap:balance;">Report a housing problem. Keep a record nobody can <em style="font-style:italic;color:#1F5B4A;">quietly change.</em></h1>
+      <p style="margin:0;font-size:clamp(17px,1.5vw,20px);line-height:1.6;color:#4A524E;max-width:34em;text-wrap:pretty;">Tell your landlord about damp, mould or another hazard. Every step is dated, sealed and kept, so you always know what was promised and when.</p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;">
+        <a href="/tenant/start" style="display:inline-flex;align-items:center;gap:12px;background:#1C2321;color:#F5F2EA;padding:18px 28px;border-radius:999px;font-size:17px;font-weight:600;text-decoration:none;" style-hover="background:#1F5B4A;color:#F5F2EA;text-decoration:none;">Report a problem <span>→</span></a>
+        <a href="/landlord/start" style="display:inline-flex;align-items:center;background:transparent;color:#1C2321;padding:18px 28px;border-radius:999px;font-size:17px;font-weight:600;border:1.5px solid #1C2321;text-decoration:none;" style-hover="background:#1C2321;color:#F5F2EA;text-decoration:none;">I'm a landlord</a>
+      </div>
+      <div style="display:flex;gap:24px;flex-wrap:wrap;font-size:15px;color:#4A524E;padding-top:8px;border-top:1px solid #DCD6C8;">
+        <span style="display:flex;align-items:center;gap:8px;padding-top:16px;"><span style="width:6px;height:6px;border-radius:50%;background:#1F5B4A;"></span>Free for tenants</span>
+        <span style="display:flex;align-items:center;gap:8px;padding-top:16px;"><span style="width:6px;height:6px;border-radius:50%;background:#1F5B4A;"></span>About five minutes</span>
+        <span style="display:flex;align-items:center;gap:8px;padding-top:16px;"><span style="width:6px;height:6px;border-radius:50%;background:#1F5B4A;"></span>Works on any phone</span>
+      </div>
+    </div>
+
+    <div style="position:relative;padding:0 0 18px 18px;">
+      <div style="position:absolute;inset:18px 18px 0 0;background:#E6E0D2;border-radius:4px;"></div>
+      <div style="position:relative;background:#FCFBF7;border:1px solid #D6CFBF;border-radius:4px;box-shadow:0 1px 0 #D6CFBF,0 24px 48px -24px rgba(28,35,33,0.25);">
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 24px 18px 72px;border-bottom:1px dashed #D6CFBF;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#5B635F;flex-wrap:wrap;">
+          <span>Case HL-20418</span>
+          <span style="display:flex;align-items:center;gap:8px;color:#1F5B4A;background:#E4EDE6;padding:5px 10px;border-radius:999px;"><span style="width:6px;height:6px;border-radius:50%;background:#1F5B4A;"></span>Investigating</span>
+        </div>
+
+        <div style="padding:24px 24px 8px;">
+          <div style="font-family:'Newsreader',serif;font-size:28px;line-height:1.1;letter-spacing:-0.01em;">Damp and mould</div>
+          <div style="font-size:14px;color:#5B635F;margin-top:4px;">Bedroom 2 · Flat 4, Elm Court</div>
+        </div>
+
+        <div style="margin:16px 24px;padding:20px;background:#F3EFE5;border-radius:4px;display:flex;flex-direction:column;gap:14px;">
+          <div style="font-size:14px;color:#4A524E;">Your landlord must act by</div>
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap;">
+            <div style="font-family:'Newsreader',serif;font-size:clamp(24px,2.4vw,30px);letter-spacing:-0.01em;">Thursday 26 November, 10:00 am</div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;">
+            <sc-for list="{{ segs }}" as="s" hint-placeholder-count="4">
+              <div style="height:6px;background:#DCD6C8;border-radius:1px;overflow:hidden;"><div style="height:100%;background:#1F5B4A;width:{{ s.w }};"></div></div>
+            </sc-for>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <span style="font-size:14px;font-weight:600;color:#1F5B4A;">{{ statusLabel }}</span>
+            <span style="font-family:'IBM Plex Mono',monospace;font-size:14px;color:#1C2321;font-variant-numeric:tabular-nums;">{{ countdown }}</span>
+          </div>
+        </div>
+
+        <div style="padding:8px 24px 8px;">
+          <sc-for list="{{ entries }}" as="e" hint-placeholder-count="3">
+            <div style="display:grid;grid-template-columns:76px 14px 1fr;gap:12px;padding:12px 0;border-top:1px solid #ECE7DB;align-items:start;">
+              <div style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:#5B635F;padding-top:2px;line-height:1.4;">{{ e.when }}</div>
+              <div style="width:10px;height:10px;border-radius:50%;margin-top:5px;border:1.5px solid #1F5B4A;background:{{ e.dot }};"></div>
+              <div style="display:flex;flex-direction:column;gap:3px;">
+                <div style="font-size:15px;line-height:1.4;"><strong style="font-weight:600;">{{ e.title }}</strong> {{ e.rest }}</div>
+                <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#8A8F86;">seal {{ e.seal }}</div>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+
+        <div style="margin:8px 24px 24px;padding:14px 16px;border:1px solid #CFDCD2;background:#EEF3EE;border-radius:4px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div style="display:flex;flex-direction:column;gap:2px;">
+            <span style="font-size:14px;font-weight:600;color:#1F5B4A;">{{ verifyTitle }}</span>
+            <span style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#4A524E;">{{ verifySub }}</span>
+          </div>
+          <button onClick="{{ runVerify }}" style="font-family:'Public Sans',sans-serif;font-size:13px;font-weight:600;color:#1F5B4A;background:#FCFBF7;border:1px solid #1F5B4A;border-radius:999px;padding:8px 14px;cursor:pointer;white-space:nowrap;flex-shrink:0;" style-hover="background:#1F5B4A;color:#FCFBF7;">{{ verifyBtn }}</button>
+        </div>
+      </div>
+      <div style="position:absolute;left:-6px;top:-40px;transform:rotate(-10deg);width:92px;height:92px;border-radius:50%;border:2px solid #B4432A;color:#B4432A;display:grid;place-items:center;text-align:center;font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:0.08em;line-height:1.4;text-transform:uppercase;background:rgba(252,251,247,0.85);">Legal<br>deadline<br>tracked</div>
+    </div>
+  </section>
+
+  <section id="landlords" style="border-top:1px solid #DCD6C8;border-bottom:1px solid #DCD6C8;background:#FCFBF7;">
+    <div style="max-width:1240px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));">
+      <div style="padding:clamp(40px,6vw,72px) clamp(20px,4vw,48px);display:flex;flex-direction:column;gap:24px;border-right:1px solid #DCD6C8;">
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#5B635F;">Tenants</div>
+        <h2 style="margin:0;font-family:'Newsreader',serif;font-weight:400;font-size:clamp(32px,3.4vw,44px);line-height:1.08;letter-spacing:-0.02em;">I'm a tenant</h2>
+        <p style="margin:0;font-size:18px;line-height:1.6;color:#3E4643;max-width:30em;text-wrap:pretty;">Report a problem in your home, add photos, and follow what your landlord does about it.</p>
+        <a href="/tenant/start" style="font-weight:600;font-size:16px;margin-top:auto;">Start a report →</a>
+      </div>
+      <div style="padding:clamp(40px,6vw,72px) clamp(20px,4vw,48px);display:flex;flex-direction:column;gap:24px;">
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#5B635F;">Landlords</div>
+        <h2 style="margin:0;font-family:'Newsreader',serif;font-weight:400;font-size:clamp(32px,3.4vw,44px);line-height:1.08;letter-spacing:-0.02em;">I'm a landlord or housing provider</h2>
+        <p style="margin:0;font-size:18px;line-height:1.6;color:#3E4643;max-width:30em;text-wrap:pretty;">See every open case with its legal deadline, record what you've done, and export evidence.</p>
+        <a href="/landlord/start" style="font-weight:600;font-size:16px;margin-top:auto;">Set up your organisation →</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="how" style="max-width:1240px;margin:0 auto;padding:clamp(64px,9vw,120px) clamp(20px,4vw,48px);display:flex;flex-direction:column;gap:56px;">
+    <div style="display:flex;justify-content:space-between;align-items:end;gap:24px;flex-wrap:wrap;">
+      <h2 style="margin:0;font-family:'Newsreader',serif;font-weight:400;font-size:clamp(40px,4.6vw,60px);line-height:1;letter-spacing:-0.025em;">How it works</h2>
+      <p style="margin:0;font-size:18px;color:#4A524E;max-width:26em;">One shared record, from the first report to the last repair.</p>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:0;border-top:1.5px solid #1C2321;">
+      <sc-for list="{{ steps }}" as="st" hint-placeholder-count="3">
+        <div style="padding:28px 32px 8px 0;display:flex;flex-direction:column;gap:16px;">
+          <div style="display:flex;align-items:center;gap:12px;margin-top:-35px;">
+            <span style="width:14px;height:14px;border-radius:50%;background:#F5F2EA;border:1.5px solid #1C2321;"></span>
+          </div>
+          <div style="font-family:'Newsreader',serif;font-style:italic;font-size:64px;line-height:1;color:#1F5B4A;">{{ st.n }}</div>
+          <h3 style="margin:0;font-size:22px;font-weight:600;letter-spacing:-0.01em;">{{ st.title }}</h3>
+          <p style="margin:0;font-size:17px;line-height:1.6;color:#4A524E;text-wrap:pretty;max-width:24em;">{{ st.body }}</p>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+
+  <section style="max-width:1240px;margin:0 auto;padding:0 clamp(20px,4vw,48px) clamp(64px,8vw,104px);">
+    <div style="background:#1C2321;color:#F5F2EA;border-radius:6px;padding:clamp(36px,5vw,64px);display:flex;justify-content:space-between;align-items:center;gap:32px;flex-wrap:wrap;">
+      <div style="display:flex;flex-direction:column;gap:14px;max-width:40em;">
+        <h2 style="margin:0;font-family:'Newsreader',serif;font-weight:400;font-size:clamp(32px,3.6vw,48px);line-height:1.08;letter-spacing:-0.02em;text-wrap:balance;">Got damp, mould or a repair that's been <em style="font-style:italic;color:#A9D3BF;">ignored?</em></h2>
+        <p style="margin:0;font-size:18px;line-height:1.55;color:#C9CFC9;">Start a report now. Your landlord's legal deadlines begin the moment they receive it.</p>
+      </div>
+      <a href="/tenant/start" style="display:inline-flex;align-items:center;gap:12px;background:#F5F2EA;color:#1C2321;padding:18px 28px;border-radius:999px;font-size:17px;font-weight:600;text-decoration:none;" style-hover="background:#A9D3BF;color:#1C2321;text-decoration:none;">Report a problem <span>→</span></a>
+    </div>
+  </section>
+
+  <footer style="border-top:1px solid #DCD6C8;">
+    <div style="max-width:1240px;margin:0 auto;padding:28px clamp(20px,4vw,48px);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:14px;color:#5B635F;">
+      <span>HousingLedger · Test environment with made-up data only</span>
+      <span>Factual information, not legal advice</span>
+    </div>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;liveCountdown&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;},&quot;startVerified&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;}}">
+class Component extends DCLogic {
+  state = { now: Date.now(), verify: 'idle' };
+  componentDidMount() {
+    if (this.props.startVerified ?? true) this.setState({ verify: 'done' });
+    this.t = setInterval(() => { if (this.props.liveCountdown ?? true) this.setState({ now: Date.now() }); }, 1000);
+  }
+  componentWillUnmount() { clearInterval(this.t); clearTimeout(this.v); }
+  renderVals() {
+    const start = new Date(2026, 10, 15, 19, 42).getTime();
+    const end = new Date(2026, 10, 26, 10, 0).getTime();
+    const now = this.state.now;
+    const left = Math.max(0, end - now);
+    const f = Math.min(1, Math.max(0, (now - start) / (end - start)));
+    const segs = [0, 1, 2, 3].map(i => ({ w: Math.round(Math.min(1, Math.max(0, f * 4 - i)) * 100) + '%' }));
+    const d = Math.floor(left / 864e5), h = Math.floor(left / 36e5) % 24, m = Math.floor(left / 6e4) % 60, s = Math.floor(left / 1e3) % 60;
+    const p = n => String(n).padStart(2, '0');
+    const days = Math.ceil(left / 864e5);
+    const v = this.state.verify;
+    return {
+      segs,
+      countdown: left ? `${p(d)}d ${p(h)}h ${p(m)}m ${p(s)}s` : 'Deadline reached',
+      statusLabel: left ? `On track · ${days} day${days === 1 ? '' : 's'} left` : 'Deadline passed',
+      entries: [
+        { when: 'Today\n09:14', title: 'Surveyor visited', rest: 'and logged findings', seal: 'c91e·04b7', dot: '#1F5B4A' },
+        { when: 'Mon 16\n11:30', title: 'Assessed', rest: 'as a significant hazard', seal: '3d20·a7f1', dot: '#1F5B4A' },
+        { when: 'Sun 15\n19:42', title: 'You reported it', rest: 'with 3 photos', seal: '7f3a·e512', dot: '#FCFBF7' }
+      ].map(e => ({ ...e, when: e.when.replace('\n', ' · ') })),
+      verifyTitle: v === 'checking' ? 'Checking every seal…' : v === 'done' ? 'Record checked: nothing has been changed' : 'Check this record',
+      verifySub: v === 'checking' ? 'recomputing 3 of 3 entries' : v === 'done' ? 'verified just now · 3 entries intact' : 'confirm no entry has been edited',
+      verifyBtn: v === 'checking' ? 'Checking' : v === 'done' ? 'Check again' : 'Check record',
+      runVerify: () => { if (v === 'checking') return; this.setState({ verify: 'checking' }); clearTimeout(this.v); this.v = setTimeout(() => this.setState({ verify: 'done' }), 1400); },
+      steps: [
+        { n: '01', title: 'Report it', body: 'Answer a few questions and add photos. It takes about five minutes.' },
+        { n: '02', title: 'The clock starts', body: "Your landlord has fixed legal deadlines under Awaab's Law. You can see each one, and how long is left." },
+        { n: '03', title: 'Everything is kept', body: 'Each update is sealed. Check the record is unchanged at any time, and download it as evidence.' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "@housingledger/local",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "bootstrap": "tsx bootstrap.ts",
+    "server": "tsx server.ts"
+  },
+  "dependencies": {
+    "tsx": "^4.19.2"
+  }
+}

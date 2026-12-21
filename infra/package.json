@@ -1,0 +1,26 @@
+{
+  "name": "@housingledger/infra",
+  "private": true,
+  "version": "0.1.0",
+  "bin": { "housingledger": "bin/app.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "synth": "cdk synth",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy --all",
+    "destroy": "cdk destroy --all",
+    "lint": "eslint lib bin --max-warnings 0",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.230.0",
+    "constructs": "^10.4.2",
+    "source-map-support": "^0.5.21"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "aws-cdk": "^2.1148.1",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.2"
+  }
+}

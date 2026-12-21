@@ -1,0 +1,25 @@
+{
+  "name": "housingledger",
+  "private": true,
+  "version": "0.1.0",
+  "description": "HousingLedger MVP — tamper-evident hazard reporting and Awaab's Law deadline tracking for social housing tenants and landlords.",
+  "workspaces": [
+    "backend",
+    "infra",
+    "frontend",
+    "local"
+  ],
+  "scripts": {
+    "test": "npm run test --workspace backend",
+    "test:watch": "npm run test:watch --workspace backend",
+    "build": "npm run build --workspace backend && npm run build --workspace frontend",
+    "lint": "npm run lint --workspace backend && npm run lint --workspace infra && npm run lint --workspace frontend",
+    "typecheck": "npm run typecheck --workspace backend && npm run typecheck --workspace infra && npm run typecheck --workspace frontend",
+    "synth": "npm run build --workspace backend && npm run synth --workspace infra",
+    "diff": "npm run build --workspace backend && npm run diff --workspace infra",
+    "deploy": "npm run build --workspace backend && npm run deploy --workspace infra"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

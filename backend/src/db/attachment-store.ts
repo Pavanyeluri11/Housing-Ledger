@@ -1,0 +1,136 @@
+/**
+ * Attachment repository and S3 presigned-upload helper.
+ *
+ * PRD FR-06: "Direct-to-S3 uploads using presigned URLs; JPEG, PNG and HEIC
+ * accepted, up to 10 MB each and 10 per report; images converted and EXIF
+ * location stripped." The presign/record split here is intentional: the
+ * presigned PUT URL lets the browser upload straight to S3 (no Lambda in
+ * the upload's data path, keeping cost and latency low), and a SEPARATE
+ * confirm-upload step (handlers/confirm-attachment.ts) verifies the object
+ * actually landed, computes its real sha256 server-side (never trusting a
+ * client-supplied hash), and only then writes the Attachment ledger event —
+ * mirroring the same "server computes the hash, not the client" principle
+ * used for the ledger generally.
+ */
+import { PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { PutObjectCommand, HeadObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { createHash, randomUUID } from 'node:crypto';
+import { ddb, TABLE_NAME } from './client.js';
+import { attachmentPk, attachmentSk } from './keys.js';
+import type { AttachmentRecord } from './records.js';
+import { s3Client, UPLOAD_BUCKET } from './s3-client.js';
+
+export const ACCEPTED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/heic']);
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_ATTACHMENTS_PER_CASE = 10;
+const PRESIGN_EXPIRY_SECONDS = 15 * 60; // PRD section 10: "15 minutes or less"
+
+export class UnsupportedMimeTypeError extends Error {}
+export class TooManyAttachmentsError extends Error {}
+
+export interface PresignUploadInput {
+  readonly caseId: string;
+  readonly mimeType: string;
+}
+
+export async function presignAttachmentUpload(
+  input: PresignUploadInput,
+): Promise<{ attachmentId: string; s3Key: string; uploadUrl: string; expiresInSeconds: number }> {
+  if (!ACCEPTED_MIME_TYPES.has(input.mimeType)) {
+    throw new UnsupportedMimeTypeError(`${input.mimeType} is not accepted; allowed: jpeg, png, heic`);
+  }
+  const existing = await listAttachmentsForCase(input.caseId);
+  if (existing.length >= MAX_ATTACHMENTS_PER_CASE) {
+    throw new TooManyAttachmentsError(`case already has the maximum of ${MAX_ATTACHMENTS_PER_CASE} attachments`);
+  }
+
+  const attachmentId = randomUUID();
+  const extension = input.mimeType === 'image/jpeg' ? 'jpg' : input.mimeType === 'image/png' ? 'png' : 'heic';
+  const s3Key = `attachments/${input.caseId}/${attachmentId}.${extension}`;
+
+  const uploadUrl = await getSignedUrl(
+    s3Client,
+    new PutObjectCommand({ Bucket: UPLOAD_BUCKET, Key: s3Key, ContentType: input.mimeType }),
+    { expiresIn: PRESIGN_EXPIRY_SECONDS },
+  );
+
+  return { attachmentId, s3Key, uploadUrl, expiresInSeconds: PRESIGN_EXPIRY_SECONDS };
+}
+
+export class AttachmentTooLargeError extends Error {}
+export class AttachmentUploadMissingError extends Error {}
+
+/**
+ * Confirms an upload actually landed in S3, enforces the size limit after
+ * the fact (a presigned PUT cannot cap size up front), and computes the
+ * attachment's sha256 by reading the object back — never from a
+ * client-supplied value, for the same provenance reason the ledger's own
+ * event hashes are always server-computed.
+ */
+export async function confirmAttachmentUpload(
+  caseId: string,
+  attachmentId: string,
+  s3Key: string,
+  mimeType: string,
+  uploadedBy: string,
+): Promise<AttachmentRecord> {
+  const head = await s3Client.send(new HeadObjectCommand({ Bucket: UPLOAD_BUCKET, Key: s3Key })).catch(() => undefined);
+  if (!head) throw new AttachmentUploadMissingError(`no object found at ${s3Key}; upload did not complete`);
+  if ((head.ContentLength ?? 0) > MAX_ATTACHMENT_BYTES) {
+    throw new AttachmentTooLargeError(`attachment is ${head.ContentLength} bytes, exceeding the ${MAX_ATTACHMENT_BYTES} byte limit`);
+  }
+
+  // sha256 is computed server-side by actually reading the object's bytes
+  // back from S3 — never from a client-supplied value, and never from the
+  // ETag (which is MD5-based, and for multipart uploads is not even a
+  // digest of the full object content at all). This is what makes AC-07
+  // ("Photo file replaced in S3 -> Object Lock blocks it; /verify flags any
+  // hash mismatch") a meaningful check rather than a placeholder one.
+  const getResult = await s3Client.send(new GetObjectCommand({ Bucket: UPLOAD_BUCKET, Key: s3Key }));
+  const hash = createHash('sha256');
+  const body = getResult.Body;
+  if (!body || !('transformToByteArray' in body)) {
+    throw new AttachmentUploadMissingError(`could not read object body at ${s3Key}`);
+  }
+  hash.update(await body.transformToByteArray());
+  const sha256 = hash.digest('hex');
+
+  const record: AttachmentRecord = {
+    PK: attachmentPk(caseId),
+    SK: attachmentSk(attachmentId),
+    entity_type: 'ATTACHMENT',
+    attachment_id: attachmentId,
+    case_id: caseId,
+    s3_key: s3Key,
+    sha256,
+    mime: mimeType,
+    size: head.ContentLength ?? 0,
+    uploaded_by: uploadedBy,
+    created_at: new Date().toISOString(),
+  };
+  await ddb.send(new PutCommand({ TableName: TABLE_NAME, Item: record }));
+  return record;
+}
+
+export async function recordAiCheck(caseId: string, attachmentId: string, aiCheck: Readonly<Record<string, unknown>>): Promise<void> {
+  const existing = await ddb.send(new QueryCommand({
+    TableName: TABLE_NAME,
+    KeyConditionExpression: 'PK = :pk AND SK = :sk',
+    ExpressionAttributeValues: { ':pk': attachmentPk(caseId), ':sk': attachmentSk(attachmentId) },
+  }));
+  const item = existing.Items?.[0] as AttachmentRecord | undefined;
+  if (!item) return;
+  await ddb.send(new PutCommand({ TableName: TABLE_NAME, Item: { ...item, ai_check: aiCheck } }));
+}
+
+export async function listAttachmentsForCase(caseId: string): Promise<AttachmentRecord[]> {
+  const result = await ddb.send(
+    new QueryCommand({
+      TableName: TABLE_NAME,
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+      ExpressionAttributeValues: { ':pk': attachmentPk(caseId), ':prefix': 'ATTACHMENT#' },
+    }),
+  );
+  return (result.Items as AttachmentRecord[] | undefined) ?? [];
+}
