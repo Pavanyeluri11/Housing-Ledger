@@ -309,3 +309,66 @@ Both paths are driven from a new frontend component, `frontend/src/components/Co
 - *Scale:* one partition holds every org. That's fine to many thousands of orgs; revisit only if that ever matters.
 - *Existing orgs:* `scripts/backfill-org-index.ts` adds the entry (dry run first; steps in AGENTS.md, section 3 "Daily hash anchoring"). Until it's run, an old org is only swept if it's still in `pilotOrgIds`.
 
+## D21: Technical codes are hidden from users
+
+**Decision:** the app no longer shows hashes, seals, entry numbers, chain heads, model IDs, prompt versions or raw event names to tenants or staff. The tamper-proofing (hash chain, daily anchors) still runs and is still stored; the API is unchanged. The record check shows one calm line when all is well. When it fails, tenants get a plain message and staff also get a collapsed "Technical details" (entry number and reason) in the check panel. Staff can still find the full technical proof in the evidence pack ZIP (its offline checker and ledger files) and in the audit fields stored on each case event. Product-target deadlines are labelled "Our own target (not set by law)". Every event type has plain timeline wording (`EVENT_COPY` in `frontend/src/components/Timeline.tsx`, checked by `backend/test/timeline-wording.test.ts`); unknown ones show "The case was updated".
+
+---
+
+## D21: The evidence pack reads like a case file; the proof moves out of sight (HL-008 simplification)
+
+**Decision:** The owner (a non-technical founder) decided the pack must be useful to housing officers, tenants and Ombudsman caseworkers, not a technical showpiece. The tamper-proofing stays; it moves into a folder. New ZIP layout: `READ-ME-FIRST.txt` (five plain lines), `timeline.pdf`, `photos-and-documents/` (e.g. `2027-01-12 photo 1.jpg`), and `technical-proof/` (`README.txt`, `verify.html`, `manifest.json`, `ledger.json`, `duties.json`, `anchors/`). Supersedes the layout and PDF contents in D18; the hashing, ledger, anchors and API response shape are unchanged.
+
+**What changed:**
+- `timeline.pdf` is now a case history with no hashes, seals, entry numbers or event codes: summary box (reference, address when the case has a property, hazard, when the landlord became aware, status), "What the law requires and where this stands" (Met / Missed / Still open / Not required), a dated "What happened" story of one plain sentence per event, letters given to the tenant in full, the photo and document list, and "About this record". UK dates, 24-hour times, Europe/London. Wording lives in `backend/src/evidence-pack/case-history.ts`, copied from the idea of `Timeline.tsx` (the backend does not import the frontend). Routine events with nothing for a reader (emails, AI checks, deadline warnings, pack exports) are left out of the story; they remain in `ledger.json`.
+- Photos are renamed `<UK date added> photo|document <n>.<ext>`. `manifest.json` keeps each file's internal `attachmentId`, so the checker still matches files to the hashes sealed in the record.
+- The checker's page leads with "Nothing has been changed" or "Something has been changed or is missing: <what>"; codes sit under "Details for experts". It resolves manifest paths from the ZIP root, under a folder added by unzipping, or as loose files.
+- The PDF no longer lists anchors or hashes; the anchor note is still in the manifest.
+
+**Choices made (not owner-reviewed):**
+- The address comes from the case's property record (linked and staff-logged cases); unlinked cases have none, so the line is omitted.
+- Pack format string stays `housingledger-evidence-pack-v2`; the checker still accepts older flat-layout packs because paths are resolved flexibly.
+- The PDF says a missed duty is not a judgement on reasonable endeavours (HL-004 is still not built).
+
+**Owner decision still needed:** whether a case's status line should use different wording for tenants and staff (today it is one neutral wording).
+
+## D22: Sign in with Google, for tenants and landlord staff
+
+**What.** Both pools offer "Continue with Google" next to email and password.
+Cognito is the OAuth server the app talks to (Authorization Code with PKCE,
+public client, `identity_provider=Google` so Cognito goes straight to Google).
+Cognito is a confidential client of Google; the Google client ID and secret
+live in Secrets Manager (`housingledger/dev/google-oauth`) and CloudFormation
+resolves them at deploy time, so they are never in the repo or the template.
+Our API keeps seeing only Cognito access tokens, so the authorizers, roles
+and memberships are unchanged.
+
+**Sign-in domains.** Cognito's own domains, `housingledger-tenant-<stage>` and
+`housingledger-staff-<stage>` (`*.auth.<region>.amazoncognito.com`). Google's
+allowed redirect URIs are `https://<domain>/oauth2/idpresponse`. A move to
+eu-west-2 or a custom domain means adding the new addresses in Google.
+
+**One account per person.** A pre sign-up trigger (`handlers/pre-signup-link.ts`)
+links a first Google sign-in to an existing account with the same verified
+email, so the person keeps their user id (which every membership and case
+uses). It never links to an unconfirmed account, so nobody can pre-register
+someone else's address. A password sign-up for an address that already uses
+Google is refused with a plain message. Staff invites still go through
+AdminCreateUser; an invited colleague can then use Google with the invited
+address instead of the temporary password.
+
+**Access is still by invitation.** Google proves who someone is, not what they
+may see. A tenant still needs an invite code (or unlinked mode); staff still
+need an admin's invite.
+
+**Trade-off: staff MFA.** The landlord pool requires an authenticator app for
+password sign-in. A Google sign-in is trusted as it is: Cognito does not ask
+for a second factor, and we cannot see whether the Google account has 2-step
+verification. Acceptable for the pilot. For real customers, staff should use
+their organisation's Microsoft sign-in (where their IT enforces MFA), added as
+another OIDC provider the same way.
+
+**Data.** Only `openid email` is requested: no name or photo.
+
+**Sign-out.** A Google session also ends on the Cognito domain (`/logout`), so a
+shared computer does not sign the next person straight back in.

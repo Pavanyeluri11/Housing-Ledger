@@ -382,7 +382,7 @@ HL-001 to HL-005 are specified in full. The rest are shorter and will need more 
 - **Risks / needs a decision:** whether to use an external timestamping authority, and which one. There may be a cost and a dependency.
 
 ### HL-010: Compliance report for the board, the Regulator and Ombudsman responses
-- **Status:** approved (2026-12-27, owner)
+- **Status:** parked (2026-12-29, owner): build only after someone in housing confirms what a board wants to see
 - **Why:**
   - Boards and executives need assurance. The Ombudsman's report gives "landlord executives a clear steer as to where to seek assurance" and lists the obligation failures it checks [O1].
   - The Regulator grades councils harshly on Safety and Quality (43 C3 and 8 C4) [R1].
@@ -417,7 +417,7 @@ HL-001 to HL-005 are specified in full. The rest are shorter and will need more 
 - **Risks / needs a decision:** none.
 
 ### HL-012: Rule library page and change notes (keep the rules visibly current)
-- **Status:** proposed
+- **Status:** dropped (2026-12-29, owner): officers do not need a rule library page
 - **Why:**
   - The law changed on 30 Nov 2026. Phase 3 is due in 2027. Private renting and licences are under consultation until 31 Dec 2026 [G1, G3, G4].
   - Landlords waited for final guidance before changing systems [T1].

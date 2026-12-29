@@ -63,12 +63,17 @@ const sesFromAddress = (app.node.tryGetContext('sesFromAddress') as string | und
 const pilotOrgIdsRaw = app.node.tryGetContext('pilotOrgIds') as string | undefined;
 const pilotOrgIds = pilotOrgIdsRaw ? pilotOrgIdsRaw.split(',').map((s) => s.trim()) : [];
 
+// D22: the NAME of the Secrets Manager secret with the Google OAuth client
+// (never its values). Unset = email + password only.
+const googleOAuthSecretName = app.node.tryGetContext('googleOAuthSecret') as string | undefined;
+
 new HousingLedgerStack(app, `HousingLedger-${stage}`, {
   env: { account: process.env['CDK_DEFAULT_ACCOUNT'], region },
   stage: stage as 'dev' | 'prod',
   budgetAlertEmail,
   sesFromAddress,
   pilotOrgIds,
+  ...(googleOAuthSecretName ? { googleOAuthSecretName } : {}),
   tags: { Project: 'HousingLedger', Stage: stage, DataClassification: stage === 'dev' ? 'fake-data-only' : 'real-data' },
   description: `HousingLedger ${stage} stack — tenant hazard reporting and Awaab's Law deadline tracking`,
 });

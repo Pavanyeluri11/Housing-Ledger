@@ -2118,3 +2118,25 @@ time,
     color: #000;
   }
 }
+
+/* D22: "Continue with Google" and the "or" divider under it */
+.btn--google {
+  gap: var(--space-3);
+}
+
+.divider-or {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+
+.divider-or::before,
+.divider-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line, #d9d9d9);
+}

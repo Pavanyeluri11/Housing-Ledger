@@ -5,11 +5,12 @@
  * plain sign-in for tenants who already have an account.
  */
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { signUp, confirmSignUp, signIn } from '../lib/auth';
 import { setTenantOrgContext, setTenantUnlinkedContext, getTenantCaseContext } from '../lib/tenant-context';
 import { api } from '../lib/api';
 import { Field, ErrorSummary } from '../components/Field';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 
 type Step = 'code' | 'signup' | 'unlinked-signup' | 'confirm-email' | 'confirm-property' | 'signin';
 
@@ -17,15 +18,17 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function TenantStartPage() {
   const navigate = useNavigate();
+  // D22: back from Google with an invite redeemed (OAuthCallbackPage) -> confirm the address.
+  const returnedProperty = (useLocation().state as { property?: { addressLines: string[]; postcode: string } } | null)?.property;
   const [step, setStep] = useState<Step>(() =>
-    new URLSearchParams(window.location.search).get('mode') === 'signin' ? 'signin' : 'code',
+    returnedProperty ? 'confirm-property' : new URLSearchParams(window.location.search).get('mode') === 'signin' ? 'signin' : 'code',
   );
   const [inviteCode, setInviteCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmationCode, setConfirmationCode] = useState('');
   const [unlinkedEmail, setUnlinkedEmail] = useState('');
-  const [property, setProperty] = useState<{ addressLines: string[]; postcode: string } | undefined>();
+  const [property, setProperty] = useState<{ addressLines: string[]; postcode: string } | undefined>(returnedProperty);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -186,6 +189,9 @@ export function TenantStartPage() {
             </p>
           </div>
           {formError && <ErrorSummary title="There is a problem">{formError}</ErrorSummary>}
+          {step === 'signup' && (
+            <GoogleSignInButton intent={{ persona: 'tenant', inviteCode: inviteCode.trim() }} />
+          )}
           <div>
             {step === 'unlinked-signup' && (
               <Field
@@ -206,6 +212,16 @@ export function TenantStartPage() {
                   />
                 )}
               </Field>
+            )}
+            {step === 'unlinked-signup' && (
+              <GoogleSignInButton
+                intent={{ persona: 'tenant', unlinkedRepairsEmail: unlinkedEmail.trim() }}
+                onBeforeStart={() => {
+                  if (EMAIL_RE.test(unlinkedEmail.trim())) return true;
+                  setErrors({ landlord: "Enter your landlord's repairs email, like repairs@example.co.uk" });
+                  return false;
+                }}
+              />
             )}
             <Field label="Your email" error={errors['email']}>
               {({ id, describedBy, invalid }) => (
@@ -292,6 +308,7 @@ export function TenantStartPage() {
           </button>
           <h1 className="t-h1">Sign in</h1>
           {formError && <ErrorSummary title="There is a problem">{formError}</ErrorSummary>}
+          <GoogleSignInButton intent={{ persona: 'tenant' }} />
           <div>
             <Field label="Email" error={errors['email']}>
               {({ id, describedBy, invalid }) => (

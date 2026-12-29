@@ -1,5 +1,5 @@
 /**
- * Timeline entry — visual system section 10. Each ledger event is a card
+ * Timeline entry — visual system section 10. Each case event is a card
  * on a rail. Legal milestones get a filled node and a badge; routine
  * entries a hollow node; deadline events a diamond. The tenant's own
  * entries sit on a tinted card, so "what I said" and "what they did"
@@ -18,7 +18,7 @@ interface EventCopy {
   milestone?: string;
 }
 
-const EVENT_COPY: Record<string, EventCopy> = {
+export const EVENT_COPY: Record<string, EventCopy> = {
   draft_saved: { tenant: 'You saved a draft', staff: 'Draft saved', kind: 'routine' },
   submitted: { tenant: 'Your report was received', staff: 'Report submitted', kind: 'milestone', milestone: 'Landlord now aware' },
   // HL-002: the milestone text depends on the channel (letter of claim = Day Zero); see copyFor().
@@ -74,18 +74,26 @@ const EVENT_COPY: Record<string, EventCopy> = {
   auto_closed: { tenant: 'The case was closed', staff: 'Auto-closed (no tenant response)', kind: 'routine' },
   comment_added: { tenant: 'A comment was added', staff: 'Comment', kind: 'routine' },
   attachment_added: { tenant: 'A photo was added', staff: 'Attachment added', kind: 'routine' },
-  ai_photo_check_completed: { tenant: 'Photo quality checked', staff: 'AI photo check completed', kind: 'routine' },
-  ai_skipped: { tenant: 'Photo check skipped', staff: 'AI photo check skipped', kind: 'routine' },
+  ai_photo_check_completed: { tenant: 'Your photo was checked', staff: 'AI photo check completed', kind: 'routine' },
+  ai_skipped: { tenant: 'An automatic check was skipped', staff: 'AI check skipped', kind: 'routine' },
   ai_report_summary_completed: { tenant: 'Your report was summarised for staff', staff: 'AI report summary created', kind: 'routine' },
-  ai_summary_drafted: { tenant: 'Your landlord drafted a letter', staff: 'AI written-summary draft created', kind: 'routine' },
+  ai_summary_drafted: { tenant: 'Your landlord drafted a letter', staff: 'AI draft of the written summary created', kind: 'routine' },
   deadline_warning_sent: { tenant: 'A deadline is coming up', staff: 'Deadline warning sent', kind: 'deadline' },
   deadline_breached: { tenant: 'Your landlord missed a deadline', staff: 'Deadline breached', kind: 'breached' },
   email_delivered: { tenant: 'An email was sent', staff: 'Email sent', kind: 'routine' },
   email_failed: { tenant: 'An email could not be sent', staff: 'Email not sent', kind: 'routine' },
-  escalation_pack_generated: { tenant: 'You created an escalation pack', staff: 'Escalation pack generated', kind: 'routine' },
-  evidence_pack_exported: { tenant: 'An evidence pack was downloaded', staff: 'Evidence pack exported', kind: 'routine' },
+  escalation_pack_generated: { tenant: 'You made a pack to send to the Ombudsman', staff: 'Escalation pack generated', kind: 'routine' },
+  evidence_pack_exported: { tenant: 'The case history was downloaded', staff: 'Evidence pack exported', kind: 'routine' },
   complaint_linked: { tenant: 'A complaint was linked to this report', staff: 'Complaint linked', kind: 'milestone', milestone: 'Complaint linked: reassessment prompted' },
+  invite_revoked: { tenant: 'An invite to follow this case was cancelled', staff: 'Tenant invite cancelled', kind: 'routine' },
+  invite_redeemed: { tenant: 'An invite to follow this case was used', staff: 'Tenant invite used', kind: 'routine' },
+  organisation_created: { tenant: 'Your landlord was set up on HousingLedger', staff: 'Organisation set up', kind: 'routine' },
+  property_added: { tenant: 'A property was added', staff: 'Property added', kind: 'routine' },
+  staff_invited: { tenant: 'A member of staff was invited', staff: 'Staff member invited', kind: 'routine' },
 };
+
+/** Plain wording for any event type we have no copy for yet (never show the raw code). */
+const FALLBACK_COPY: EventCopy = { tenant: 'The case was updated', staff: 'Case updated', kind: 'routine' };
 
 const CLASSIFICATION_TEXT: Record<string, string> = {
   emergency: 'Assessed as an emergency hazard.',
@@ -214,7 +222,7 @@ const EMAIL_RECIPIENT_TEXT: Record<string, { tenant: string; staff: string }> = 
   staff: { tenant: 'your landlord', staff: 'staff' },
 };
 
-/** HL-016: "Report receipt sent to you." Staff also see the SES message ID or the error name. */
+/** HL-016: "Report receipt sent to you." Staff also see the error name when it failed. */
 function emailBody(
   kind: string,
   recipient: string,
@@ -226,8 +234,8 @@ function emailBody(
   const who = EMAIL_RECIPIENT_TEXT[recipient]?.[audience] ?? 'the recipient';
   const line = sent ? `${what} sent to ${who}.` : `${what} to ${who} could not be sent. The report itself is safe.`;
   if (audience !== 'staff') return line;
-  const detail = sent ? p['ses_message_id'] : p['error'];
-  return typeof detail === 'string' && detail ? `${line} (${sent ? 'SES message ID' : 'Error'}: ${detail})` : line;
+  const detail = sent ? undefined : p['error'];
+  return typeof detail === 'string' && detail ? `${line} (Reason: ${detail})` : line;
 }
 
 function actorFor(event: CaseEventView, viewerId: string | undefined, audience: 'tenant' | 'staff'): string {
@@ -261,11 +269,7 @@ export function Timeline({
         const ownerAfterMiss = event.eventType === 'case_owner_assigned' && event.payload['after_missed_deadline'] === true && audience === 'staff';
         const copy = ownerAfterMiss && base
           ? { ...base, staff: 'Case owner changed after a missed deadline', kind: 'breached' as Kind }
-          : base && event.eventType === 'case_opened' ? { ...base, milestone: openingMilestone(String(event.payload['channel'] ?? '')) } : base ?? {
-          tenant: event.eventType.replace(/_/g, ' '),
-          staff: event.eventType.replace(/_/g, ' '),
-          kind: 'routine' as Kind,
-        };
+          : base && event.eventType === 'case_opened' ? { ...base, milestone: openingMilestone(String(event.payload['channel'] ?? '')) } : base ?? FALLBACK_COPY;
         const isYou = event.actorRole === 'tenant' && audience === 'tenant';
         const body = bodyFor(event, audience);
         return (
@@ -290,10 +294,6 @@ export function Timeline({
               {body && <p className="timeline__body">{body}</p>}
               <footer className="timeline__foot">
                 <span>{actorFor(event, viewerId, audience)}</span>
-                <span className="mono">
-                  Entry #{event.seq + 1}
-                  {audience === 'staff' && ` · ${event.hash.slice(0, 8)}`}
-                </span>
               </footer>
             </article>
           </li>

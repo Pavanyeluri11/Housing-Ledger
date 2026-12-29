@@ -23,13 +23,13 @@ export function EvidencePackButton({
   label = 'Download evidence pack',
   variant = 'secondary',
   block = false,
-  audience,
 }: {
   caseId: string;
   label?: string;
   variant?: 'primary' | 'secondary';
   block?: boolean;
-  audience: 'tenant' | 'staff';
+  /** Kept so callers needn't change; the wording is now the same for everyone. */
+  audience?: 'tenant' | 'staff';
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -69,9 +69,7 @@ export function EvidencePackButton({
       {done && !error && (
         <p className="t-hint" role="status">
           {`Your download (${done.fileName}, ${sizeLabel(done.sizeBytes)}) should start now. `}
-          {audience === 'tenant'
-            ? 'It has a PDF of your case, your photos, and a checker anyone can open to confirm nothing has been changed.'
-            : 'It has a PDF with the duty-by-duty table and timeline, the photos and documents, the sealed ledger, daily anchors, and verify.html, an offline checker for third parties.'}
+          It has a PDF case history, the photos and documents, and technical proof a lawyer can use to confirm nothing was changed.
           {done.missingAttachments.length > 0 && ` ${done.missingAttachments.length} file(s) could not be included; the pack says which.`}
         </p>
       )}

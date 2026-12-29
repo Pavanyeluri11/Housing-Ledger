@@ -13,6 +13,8 @@ export interface HousingLedgerStackProps extends cdk.StackProps {
   readonly budgetAlertEmail: string;
   readonly sesFromAddress: string;
   readonly pilotOrgIds?: readonly string[];
+  /** D22: Secrets Manager secret name for the Google OAuth client. Unset = no Google sign-in. */
+  readonly googleOAuthSecretName?: string;
 }
 
 export class HousingLedgerStack extends cdk.Stack {
@@ -32,13 +34,18 @@ export class HousingLedgerStack extends cdk.Stack {
     // must be verified too (README "Email (SES)").
     new ses.EmailIdentity(this, 'SesSenderIdentity', { identity: ses.Identity.email(props.sesFromAddress) });
 
-    const auth = new AuthConstruct(this, 'Auth');
+    const frontend = new FrontendConstruct(this, 'Frontend', { stage: props.stage });
+    const siteUrl = `https://${frontend.distribution.distributionDomainName}`;
+
+    const auth = new AuthConstruct(this, 'Auth', {
+      stage: props.stage,
+      siteUrl,
+      ...(props.googleOAuthSecretName ? { googleOAuthSecretName: props.googleOAuthSecretName } : {}),
+    });
     const data = new DataConstruct(this, 'Data', { stage: props.stage });
 
-    const frontend = new FrontendConstruct(this, 'Frontend', { stage: props.stage });
-
     new ApiConstruct(this, 'Api', {
-      siteUrl: `https://${frontend.distribution.distributionDomainName}`,
+      siteUrl,
       table: data.table,
       uploadBucket: data.uploadBucket,
       anchorBucket: data.anchorBucket,
@@ -61,5 +68,8 @@ export class HousingLedgerStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'TenantUserPoolClientId', { value: auth.tenantPoolClient.userPoolClientId });
     new cdk.CfnOutput(this, 'LandlordUserPoolId', { value: auth.landlordPool.userPoolId });
     new cdk.CfnOutput(this, 'LandlordUserPoolClientId', { value: auth.landlordPoolClient.userPoolClientId });
+    new cdk.CfnOutput(this, 'TenantOAuthDomain', { value: auth.tenantOAuth.host });
+    new cdk.CfnOutput(this, 'LandlordOAuthDomain', { value: auth.landlordOAuth.host });
+    new cdk.CfnOutput(this, 'GoogleSignIn', { value: props.googleOAuthSecretName ? 'enabled' : 'disabled' });
   }
 }

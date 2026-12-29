@@ -11,7 +11,7 @@ export interface DeadlineLabelInput {
 }
 
 export function deadlineKindLabel(d: DeadlineLabelInput): string {
-  if (d.isProductTarget) return 'Product target (not set by law)';
+  if (d.isProductTarget) return 'Our own target (not set by law)';
   return d.needsLegalConfirmation ? 'Legal deadline (our reading, awaiting legal check)' : 'Legal deadline';
 }
 

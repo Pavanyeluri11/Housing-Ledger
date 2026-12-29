@@ -6,9 +6,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import QRCode from 'qrcode';
 import { useNavigate } from 'react-router-dom';
-import { signUp, confirmSignUp, signIn, submitMfaCode, startTotpSetup, completeTotpSetup, completeNewPassword, type SignInResult } from '../lib/auth';
+import { signUp, confirmSignUp, signIn, isSignedIn, getActivePersona, submitMfaCode, startTotpSetup, completeTotpSetup, completeNewPassword, type SignInResult } from '../lib/auth';
 import { api } from '../lib/api';
 import { Field, ErrorSummary } from '../components/Field';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { IconLock } from '../components/Icons';
 import type { CognitoUser } from 'amazon-cognito-identity-js';
 
@@ -23,9 +24,12 @@ function groupSecret(secret: string): string {
 
 export function LandlordStartPage() {
   const navigate = useNavigate();
-  const [step, setStep] = useState<Step>(() =>
-    new URLSearchParams(window.location.search).get('mode') === 'signin' ? 'signin' : 'signup',
-  );
+  const [step, setStep] = useState<Step>(() => {
+    const params = new URLSearchParams(window.location.search);
+    // D22: a Google sign-in with no organisation yet comes back here to create one.
+    if (params.get('step') === 'create-org' && isSignedIn() && getActivePersona() === 'landlord') return 'create-org';
+    return params.get('mode') === 'signin' ? 'signin' : 'signup';
+  });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmationCode, setConfirmationCode] = useState('');
@@ -290,6 +294,7 @@ export function LandlordStartPage() {
             </div>
           )}
           {formError && <ErrorSummary title="There is a problem">{formError}</ErrorSummary>}
+          <GoogleSignInButton intent={{ persona: 'landlord' }} label={isSignIn ? 'Sign in with Google' : 'Continue with Google'} />
           <div>
             {emailField}
             <Field

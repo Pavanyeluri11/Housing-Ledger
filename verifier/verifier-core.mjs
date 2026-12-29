@@ -28,6 +28,15 @@
  *      anchored seq still hashes to the anchored tailHash.
  */
 
+/*
+ * Wording: every failure has a plain sentence (`failures`, shown first) and a
+ * technical one (`checks[].detail`, shown under "Details for experts").
+ * Pack layout (DECISIONS.md D21): READ-ME-FIRST.txt, timeline.pdf,
+ * photos-and-documents/, technical-proof/ (manifest, ledger, duties,
+ * anchors, this page). Manifest paths are from the ZIP root; older packs
+ * (flat layout) still check, because paths are resolved flexibly.
+ */
+
 export const PACK_SCHEMA_VERSION = 'housingledger-evidence-pack-v2';
 export const GENESIS_HASH = '0'.repeat(64);
 const ANCHOR_SCHEMA_VERSION = 'housingledger-anchor-v1';
@@ -206,6 +215,22 @@ function parseJson(bytes, label) {
   }
 }
 
+function whenOf(e) {
+  return e && typeof e.at === 'string' ? e.at.replace('T', ' ').slice(0, 16) + ' UTC' : 'unknown date';
+}
+
+function leaf(path) {
+  return String(path).split('/').pop();
+}
+
+function plainChanged(f) {
+  if (f.role === 'ledger') return 'The case record (' + leaf(f.path) + ') has been changed.';
+  if (f.role === 'attachment') return 'The photo or document "' + leaf(f.path) + '" has been changed since it was uploaded.';
+  if (f.role === 'anchor') return 'A daily independent record (' + leaf(f.path) + ') has been changed.';
+  if (f.role === 'pdf') return 'The case history (' + leaf(f.path) + ') has been changed.';
+  return 'The file "' + leaf(f.path) + '" has been changed.';
+}
+
 function describeEvent(e) {
   return 'event ' + e.seq + (e.event_type ? ' (' + e.event_type + (e.at ? ', ' + e.at : '') + ')' : '');
 }
@@ -217,20 +242,20 @@ export async function verifyLedgerChain(events) {
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     if (!e || typeof e !== 'object' || e.seq !== i) {
-      return { ok: false, recomputed, brokenSeq: i, failure: 'Entry ' + i + ' of the ledger is missing or out of order (expected seq ' + i + ').' };
+      return { ok: false, recomputed, brokenSeq: i, failure: 'Entry ' + i + ' of the ledger is missing or out of order (expected seq ' + i + ').', plain: 'A step is missing from the case record: one or more steps were removed or moved' + (i > 0 ? ' after the step dated ' + whenOf(events[i - 1]) : '') + '.' };
     }
     if (e.prev_hash !== expectedPrev) {
-      return { ok: false, recomputed, brokenSeq: e.seq, failure: describeEvent(e) + ': its prev_hash does not match the hash of the event before it, so an event was removed, added or reordered.' };
+      return { ok: false, recomputed, brokenSeq: e.seq, failure: describeEvent(e) + ': its prev_hash does not match the hash of the event before it, so an event was removed, added or reordered.', plain: 'A step is missing from the case record, or steps were added or moved, around the step dated ' + whenOf(e) + '.' };
     }
     let hash;
     try {
       hash = await computeEventHash(e, e.prev_hash);
     } catch (err) {
-      return { ok: false, recomputed, brokenSeq: e.seq, failure: describeEvent(e) + ': could not be hashed (' + err.message + ').' };
+      return { ok: false, recomputed, brokenSeq: e.seq, failure: describeEvent(e) + ': could not be hashed (' + err.message + ').', plain: 'The step dated ' + whenOf(e) + ' in the case record is damaged.' };
     }
     recomputed.push({ seq: e.seq, hash });
     if (hash !== e.hash) {
-      return { ok: false, recomputed, brokenSeq: e.seq, failure: describeEvent(e) + ': its contents no longer match its seal (recomputed ' + hash + ', sealed ' + e.hash + '). The event was changed after it was recorded.' };
+      return { ok: false, recomputed, brokenSeq: e.seq, failure: describeEvent(e) + ': its contents no longer match its seal (recomputed ' + hash + ', sealed ' + e.hash + '). The event was changed after it was recorded.', plain: 'The step dated ' + whenOf(e) + ' was changed after it was recorded.' };
     }
     expectedPrev = e.hash;
   }
@@ -240,25 +265,25 @@ export async function verifyLedgerChain(events) {
 /** Self-consistency of one anchor, plus the case's anchored tail against the recomputed chain. */
 export async function verifyAnchor(doc, caseId, orgId, recomputed, label, chainComplete = true) {
   if (!doc || doc.schemaVersion !== ANCHOR_SCHEMA_VERSION || doc.algorithm !== ANCHOR_ALGORITHM) {
-    return { ok: false, failure: label + ': not a recognised HousingLedger anchor (schemaVersion/algorithm).' };
+    return { ok: false, failure: label + ': not a recognised HousingLedger anchor (schemaVersion/algorithm).', plain: 'A daily independent record in the pack is not in a format this checker recognises.' };
   }
   if (!Array.isArray(doc.cases) || doc.leafCount !== doc.cases.length) {
-    return { ok: false, failure: label + ': leafCount does not match the number of cases listed.' };
+    return { ok: false, failure: label + ': leafCount does not match the number of cases listed.', plain: 'A daily independent record in the pack has been changed.' };
   }
   if (orgId && doc.orgId !== orgId) {
-    return { ok: false, failure: label + ': it is for organisation ' + doc.orgId + ', not this case\'s organisation ' + orgId + '.' };
+    return { ok: false, failure: label + ': it is for organisation ' + doc.orgId + ', not this case\'s organisation ' + orgId + '.', plain: 'A daily independent record in the pack belongs to a different organisation.' };
   }
   // The listed order IS the leaf order (the anchor writer stores `cases` sorted by caseId).
   const leaves = [];
   for (const c of doc.cases) {
     if (!c || typeof c.caseId !== 'string' || typeof c.tailSeq !== 'number' || !HEX64.test(String(c.tailHash))) {
-      return { ok: false, failure: label + ': a case entry is malformed.' };
+      return { ok: false, failure: label + ': a case entry is malformed.', plain: 'A daily independent record in the pack has been changed.' };
     }
     leaves.push(await sha256HexOfText(canonicalize({ caseId: c.caseId, tailSeq: c.tailSeq, tailHash: c.tailHash })));
   }
   const root = await merkleRoot(leaves);
   if (root !== doc.merkleRoot) {
-    return { ok: false, failure: label + ': its Merkle root does not recompute from its own case list (recomputed ' + root + ', file says ' + doc.merkleRoot + '). The anchor was changed.' };
+    return { ok: false, failure: label + ': its Merkle root does not recompute from its own case list (recomputed ' + root + ', file says ' + doc.merkleRoot + '). The anchor was changed.', plain: 'A daily independent record in the pack (dated ' + (doc.anchorDate || 'unknown') + ') has been changed.' };
   }
   const entry = doc.cases.find((c) => c.caseId === caseId);
   if (!entry) return { ok: true, checked: false, detail: label + ': self-consistent; this case was not in it.' };
@@ -267,10 +292,10 @@ export async function verifyAnchor(doc, caseId, orgId, recomputed, label, chainC
     return { ok: true, checked: false, skipped: true, detail: label + ': self-consistent, but the ledger breaks before event ' + entry.tailSeq + ', so the case could not be compared with it.' };
   }
   if (!at) {
-    return { ok: false, failure: label + ': it recorded the case at event ' + entry.tailSeq + ', but the ledger has no such event, so events were removed.' };
+    return { ok: false, failure: label + ': it recorded the case at event ' + entry.tailSeq + ', but the ledger has no such event, so events were removed.', plain: 'Steps were removed from the case record: an independent record made on ' + doc.anchorDate + ' shows more steps than this record now has.' };
   }
   if (at.hash !== entry.tailHash) {
-    return { ok: false, failure: label + ': event ' + entry.tailSeq + ' now hashes to ' + at.hash + ', but on ' + doc.anchorDate + ' the anchor recorded ' + entry.tailHash + '. The record was rewritten after that date.' };
+    return { ok: false, failure: label + ': event ' + entry.tailSeq + ' now hashes to ' + at.hash + ', but on ' + doc.anchorDate + ' the anchor recorded ' + entry.tailHash + '. The record was rewritten after that date.', plain: 'The case record no longer matches the independent record made on ' + doc.anchorDate + ', so it was rewritten after that date.' };
   }
   return { ok: true, checked: true, detail: label + ': matches the ledger at event ' + entry.tailSeq + ' (anchored ' + doc.anchorDate + ').' };
 }
@@ -284,25 +309,25 @@ export async function verifyPack(files) {
   const checks = [];
   const failures = [];
   const warnings = [];
-  const add = (name, ok, detail) => {
-    checks.push({ name, ok, detail });
-    if (!ok) failures.push(detail);
+  const add = (name, ok, detail, plain) => {
+    checks.push({ name, ok, detail, plain: plain || detail });
+    if (!ok) failures.push(plain || detail);
   };
   const resolve = makeResolver(files);
 
-  const manifestPath = resolve('manifest.json');
+  const manifestPath = resolve('technical-proof/manifest.json') || resolve('manifest.json');
   if (!manifestPath) {
-    add('Manifest', false, 'manifest.json is missing, so this is not a complete HousingLedger evidence pack.');
+    add('Manifest', false, 'manifest.json is missing, so this is not a complete HousingLedger evidence pack.', 'The pack\'s list of files (technical-proof/manifest.json) is missing, so it cannot be checked. Choose the whole ZIP file, or the whole unzipped folder.');
     return { ok: false, checks, failures, warnings, info: {} };
   }
   const manifestParsed = parseJson(files.get(manifestPath), 'manifest.json');
   if (!manifestParsed.ok) {
-    add('Manifest', false, manifestParsed.reason);
+    add('Manifest', false, manifestParsed.reason, 'The pack\'s list of files has been changed or damaged.');
     return { ok: false, checks, failures, warnings, info: {} };
   }
   const manifest = manifestParsed.value;
   if (manifest.schemaVersion !== PACK_SCHEMA_VERSION) {
-    add('Manifest', false, 'manifest.json has schemaVersion ' + manifest.schemaVersion + '; this checker reads ' + PACK_SCHEMA_VERSION + '.');
+    add('Manifest', false, 'manifest.json has schemaVersion ' + manifest.schemaVersion + '; this checker reads ' + PACK_SCHEMA_VERSION + '.', 'This pack was made in a format this checker does not recognise.');
     return { ok: false, checks, failures, warnings, info: {} };
   }
   const info = { caseId: manifest.caseId, caseRef: manifest.caseRef, orgId: manifest.orgId, generatedAt: manifest.generatedAt };
@@ -315,14 +340,14 @@ export async function verifyPack(files) {
     const path = resolve(f.path);
     if (!path) {
       fileProblems++;
-      add('File ' + f.path, false, f.path + ' is listed in manifest.json but is not in the pack.');
+      add('File ' + f.path, false, f.path + ' is listed in manifest.json but is not in the pack.', 'Missing from the pack: ' + leaf(f.path) + '.');
       continue;
     }
     seen.add(path);
     const hash = await sha256Hex(files.get(path));
     if (hash !== f.sha256) {
       fileProblems++;
-      add('File ' + f.path, false, f.path + ' does not match the SHA-256 in manifest.json (now ' + hash + ', listed ' + f.sha256 + ').');
+      add('File ' + f.path, false, f.path + ' does not match the SHA-256 in manifest.json (now ' + hash + ', listed ' + f.sha256 + ').', plainChanged(f));
     }
   }
   if (fileProblems === 0) add('Files', true, 'All ' + listed.length + ' files match the SHA-256 values in manifest.json.');
@@ -333,21 +358,21 @@ export async function verifyPack(files) {
   }
 
   // 2. The ledger chain.
-  const ledgerPath = resolve('ledger.json');
+  const ledgerPath = resolve('technical-proof/ledger.json') || resolve('ledger.json');
   let events = [];
   let chain = { ok: false, recomputed: [] };
   if (!ledgerPath) {
-    add('Ledger chain', false, 'ledger.json is missing.');
+    add('Ledger chain', false, 'ledger.json is missing.', 'The case record (ledger.json) is missing from the pack.');
   } else {
     const ledger = parseJson(files.get(ledgerPath), 'ledger.json');
     if (!ledger.ok) {
-      add('Ledger chain', false, ledger.reason);
+      add('Ledger chain', false, ledger.reason, 'The case record (ledger.json) has been changed or damaged.');
     } else if (!ledger.value || !Array.isArray(ledger.value.events)) {
-      add('Ledger chain', false, 'ledger.json has no events list.');
+      add('Ledger chain', false, 'ledger.json has no events list.', 'The case record (ledger.json) has been changed or damaged.');
     } else {
       events = ledger.value.events;
       if (ledger.value.caseId !== manifest.caseId || events.some((e) => e && e.case_id !== manifest.caseId)) {
-        add('Ledger case', false, 'ledger.json contains events for a different case than manifest.json (' + manifest.caseId + ').');
+        add('Ledger case', false, 'ledger.json contains events for a different case than manifest.json (' + manifest.caseId + ').', 'The case record in the pack belongs to a different case.');
       }
       chain = await verifyLedgerChain(events);
       if (chain.ok) {
@@ -355,7 +380,7 @@ export async function verifyPack(files) {
         add('Ledger chain', true, 'All ' + events.length + ' events recompute to their seals' + (tail ? '; the last is event ' + tail.seq + ', hash ' + tail.hash + '.' : '.'));
       } else {
         info.firstBrokenSeq = chain.brokenSeq;
-        add('Ledger chain', false, 'The record breaks at ' + chain.failure);
+        add('Ledger chain', false, 'The record breaks at ' + chain.failure, chain.plain);
       }
     }
   }
@@ -373,7 +398,7 @@ export async function verifyPack(files) {
     const sealed = sealedAttachments.get(f.attachmentId);
     if (!sealed) {
       attachmentProblems++;
-      add('Attachment ' + f.path, false, f.path + ' is not recorded in the ledger (no attachment_added event for ' + f.attachmentId + ').');
+      add('Attachment ' + f.path, false, f.path + ' is not recorded in the ledger (no attachment_added event for ' + f.attachmentId + ').', 'The photo or document "' + leaf(f.path) + '" is in the pack but the case record does not show it was ever added.');
       continue;
     }
     const path = resolve(f.path);
@@ -381,13 +406,13 @@ export async function verifyPack(files) {
     const hash = await sha256Hex(files.get(path));
     if (hash !== sealed.sha256) {
       attachmentProblems++;
-      add('Attachment ' + f.path, false, f.path + ' does not match the SHA-256 sealed in the ledger at event ' + sealed.seq + ' (now ' + hash + ', sealed ' + sealed.sha256 + '). The file was changed after upload.');
+      add('Attachment ' + f.path, false, f.path + ' does not match the SHA-256 sealed in the ledger at event ' + sealed.seq + ' (now ' + hash + ', sealed ' + sealed.sha256 + '). The file was changed after upload.', 'The photo or document "' + leaf(f.path) + '" has been changed since it was uploaded.');
     }
   }
   for (const [attachmentId, sealed] of sealedAttachments) {
     if (!attachmentFiles.some((f) => f.attachmentId === attachmentId)) {
       attachmentProblems++;
-      add('Attachment ' + attachmentId, false, 'The file added at event ' + sealed.seq + ' (' + attachmentId + ') is not in this pack.');
+      add('Attachment ' + attachmentId, false, 'The file added at event ' + sealed.seq + ' (' + attachmentId + ') is not in this pack.', 'A photo or document that was added on ' + whenOf(events[sealed.seq]) + ' is missing from the pack.');
     }
   }
   if (attachmentProblems === 0) add('Photos and documents', true, sealedAttachments.size + ' file(s) match the hashes sealed in the ledger.');
@@ -398,10 +423,10 @@ export async function verifyPack(files) {
     if (e && (e.event_type === 'summary_sent' || e.event_type === 'works_completed_notice') && e.payload && typeof e.payload.contentHash === 'string') {
       summaryCount++;
       const ok = typeof e.payload.summary === 'string' && (await sha256HexOfText(e.payload.summary)) === e.payload.contentHash;
-      if (!ok) add('Written summary ' + e.seq, false, 'The letter text in event ' + e.seq + ' does not match its sealed contentHash.');
+      if (!ok) add('Written summary ' + e.seq, false, 'The letter text in event ' + e.seq + ' does not match its sealed contentHash.', 'A letter given to the tenant (step dated ' + whenOf(e) + ') has been changed.');
     }
   }
-  if (summaryCount > 0 && !failures.some((f) => f.startsWith('The letter text'))) add('Written summaries', true, summaryCount + ' letter(s) match their sealed text hash.');
+  if (summaryCount > 0 && !checks.some((c) => !c.ok && c.name.startsWith('Written summary '))) add('Written summaries', true, summaryCount + ' letter(s) match their sealed text hash.');
 
   // 5. Anchors (HL-009).
   const anchorFiles = listed.filter((f) => f.role === 'anchor');
@@ -413,11 +438,11 @@ export async function verifyPack(files) {
     const parsed = parseJson(files.get(path), f.path);
     const result = parsed.ok
       ? await verifyAnchor(parsed.value, manifest.caseId, manifest.orgId, chain.recomputed, 'Anchor ' + f.path, chain.ok)
-      : { ok: false, failure: parsed.reason };
+      : { ok: false, failure: parsed.reason, plain: plainChanged(f) };
     if (result.skipped) warnings.push(result.detail);
     if (!result.ok) {
       anchorProblems++;
-      add('Anchor ' + f.path, false, result.failure);
+      add('Anchor ' + f.path, false, result.failure, result.plain || plainChanged(f));
     } else if (result.checked) {
       anchorsChecked++;
     }

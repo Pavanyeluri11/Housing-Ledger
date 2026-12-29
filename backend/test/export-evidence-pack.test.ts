@@ -71,7 +71,7 @@ describe('GET /cases/{caseId}/evidence-pack (HL-008 v2)', () => {
     expect(body.packSha256).toBe(createHash('sha256').update(zip).digest('hex'));
 
     const files: Map<string, Uint8Array> = await readZip(zip);
-    const ledger = JSON.parse(new TextDecoder().decode(files.get('ledger.json')));
+    const ledger = JSON.parse(new TextDecoder().decode(files.get('technical-proof/ledger.json')));
     // Stored hashes verbatim: what a reader of the pack checks against.
     expect(ledger.events.map((e: { hash: string }) => e.hash)).toEqual([records[0]!.hash, records[1]!.hash]);
     const report = await verifyPack(files);
@@ -103,9 +103,9 @@ describe('GET /cases/{caseId}/evidence-pack (HL-008 v2)', () => {
     const response = await handler(eventFor('tenant-1', 'case-1'));
 
     const body = JSON.parse(response.body!);
-    expect(body.manifest.files.find((f: { role: string }) => f.role === 'attachment')).toMatchObject({ path: 'attachments/1-att-1.jpg', attachmentId: 'att-1', sha256: photoSha });
+    expect(body.manifest.files.find((f: { role: string }) => f.role === 'attachment')).toMatchObject({ path: 'photos-and-documents/2026-11-13 photo 1.jpg', attachmentId: 'att-1', sha256: photoSha });
     const files: Map<string, Uint8Array> = await readZip(uploadedZip());
-    expect(files.get('attachments/1-att-1.jpg')).toEqual(photo);
+    expect(files.get('photos-and-documents/2026-11-13 photo 1.jpg')).toEqual(photo);
     expect((await verifyPack(files)).ok).toBe(true);
   });
 

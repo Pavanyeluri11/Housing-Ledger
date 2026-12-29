@@ -11,15 +11,15 @@ type Marker = 'none' | 'ring' | 'dot' | 'square' | 'diamond';
 
 const STATES: Record<CaseState, { label: string; tenantLabel: string; family: Family; marker: Marker }> = {
   draft: { label: 'Draft', tenantLabel: 'Not sent yet', family: 'draft', marker: 'none' },
-  reported: { label: 'Reported', tenantLabel: 'Report sent to landlord', family: 'new', marker: 'ring' },
-  triaged: { label: 'Triaged', tenantLabel: 'Being assessed', family: 'active', marker: 'ring' },
-  investigated: { label: 'Investigated', tenantLabel: 'Investigated', family: 'active', marker: 'ring' },
-  summary_sent: { label: 'Summary sent', tenantLabel: 'Written summary sent', family: 'active', marker: 'ring' },
-  made_safe: { label: 'Made safe', tenantLabel: 'Made safe', family: 'safe', marker: 'dot' },
-  resolved: { label: 'Resolved', tenantLabel: 'Fixed — please confirm', family: 'done', marker: 'dot' },
+  reported: { label: 'New report', tenantLabel: 'Sent to your landlord', family: 'new', marker: 'ring' },
+  triaged: { label: 'Needs investigating', tenantLabel: 'Landlord is looking into it', family: 'active', marker: 'ring' },
+  investigated: { label: 'Investigated', tenantLabel: 'Investigated, summary to come', family: 'active', marker: 'ring' },
+  summary_sent: { label: 'Summary given', tenantLabel: 'Summary sent to you', family: 'active', marker: 'ring' },
+  made_safe: { label: 'Made safe', tenantLabel: 'Made safe, repairs continuing', family: 'safe', marker: 'dot' },
+  resolved: { label: 'Fixed, awaiting tenant', tenantLabel: 'Fixed. Please confirm', family: 'done', marker: 'dot' },
   closed: { label: 'Closed', tenantLabel: 'Closed', family: 'ended', marker: 'square' },
-  disputed: { label: 'Disputed', tenantLabel: 'You disagreed', family: 'attention', marker: 'diamond' },
-  normal_repair: { label: 'Normal repair', tenantLabel: 'Normal repair', family: 'off', marker: 'none' },
+  disputed: { label: 'Tenant disagrees', tenantLabel: 'You said it is not fixed', family: 'attention', marker: 'diamond' },
+  normal_repair: { label: 'Normal repair', tenantLabel: 'Handled as a normal repair', family: 'off', marker: 'none' },
 };
 
 export function statusLabel(state: CaseState, audience: 'tenant' | 'staff'): string {

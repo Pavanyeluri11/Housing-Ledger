@@ -1,11 +1,11 @@
 /**
  * GET /cases/{caseId}/evidence-pack: HL-008 evidence pack v2 (FR-13, AC-13).
  *
- * Builds a ZIP (layout in `evidence-pack/build-pack.ts`): a PDF with a
- * duty-by-duty table and the full timeline, the photos and documents as
- * uploaded, `ledger.json`, `duties.json`, the org's daily anchors (HL-009),
- * `manifest.json` with every file's SHA-256, and `verify.html`, an offline
- * verifier anyone can run without trusting HousingLedger.
+ * Builds a ZIP (layout in `evidence-pack/build-pack.ts`): a plain-English
+ * `timeline.pdf`, the photos and documents as uploaded, and a
+ * `technical-proof/` folder (ledger, duties, the org's daily anchors
+ * (HL-009), a manifest with every file's SHA-256, and `verify.html`, an
+ * offline checker anyone can run without trusting HousingLedger).
  *
  * A pack with 10 photos can be far bigger than API Gateway's 6 MB response
  * limit, so the ZIP is written to the upload bucket under `evidence-packs/`
@@ -22,6 +22,7 @@ import { findCaseForCaller } from './get-case.js';
 import { getMembership } from '../db/org-store.js';
 import { actorRoleFor } from '../auth/roles.js';
 import { loadAllEvents, appendCaseEvent } from '../db/case-store.js';
+import { listPropertiesForOrg } from '../db/property-store.js';
 import { listAttachmentsForCase } from '../db/attachment-store.js';
 import { s3Client, UPLOAD_BUCKET } from '../db/s3-client.js';
 import { caseHazardLabel, caseRefOf, openingEventOf, type CaseEvent } from '../domain/types.js';
@@ -108,6 +109,16 @@ async function loadAnchors(caseRecord: CaseRecord, events: readonly CaseEvent[])
   return { anchors, note };
 }
 
+async function loadAddress(caseRecord: CaseRecord): Promise<string[] | undefined> {
+  if (!caseRecord.org_id || !caseRecord.property_id) return undefined;
+  try {
+    const property = (await listPropertiesForOrg(caseRecord.org_id)).find((p) => p.property_id === caseRecord.property_id);
+    return property ? [...property.address_lines, property.postcode].filter(Boolean) : undefined;
+  } catch {
+    return undefined; // the address is a convenience; never block the export
+  }
+}
+
 async function loadAttachments(caseId: string, events: readonly CaseEvent[]): Promise<PackAttachment[]> {
   const addedAt = new Map<string, number>();
   for (const e of events) {
@@ -148,13 +159,15 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
     const ruleSet = ruleSetByVersion(typeof versionInLog === 'string' ? versionInLog : caseRecord.rule_set_version);
     const duties = buildDutyTable(computeDeadlines(ruleSet, events, holidays, new Date(generatedAt)));
 
-    const [attachments, anchorResult] = await Promise.all([loadAttachments(caseId, events), loadAnchors(caseRecord, events)]);
+    const [attachments, anchorResult, addressLines] = await Promise.all([loadAttachments(caseId, events), loadAnchors(caseRecord, events), loadAddress(caseRecord)]);
 
     const pack = await buildEvidencePack({
       caseId,
       caseRef: caseRefOf(caseId),
       orgId: caseRecord.org_id,
       hazardLabel: caseHazardLabel(caseRecord.hazard_type, caseRecord.hazard_category),
+      ...(addressLines ? { addressLines } : {}),
+      caseState: caseRecord.state,
       awarenessAt: caseRecord.awareness_at,
       ruleSetVersion: ruleSet.version,
       generatedAt,

@@ -215,7 +215,7 @@ describe('POST /orgs/{orgId}/cases', () => {
     const pack = await exportPack.handler(apiEvent('admin-a', { path: { caseId: body.caseId } }));
     expect(JSON.parse(pack.body!).manifest.chainValidAtExport).toBe(true);
     const zip = s3Mock.commandCalls(PutObjectCommand)[0]!.args[0].input.Body as Uint8Array;
-    const ledger = JSON.parse(new TextDecoder().decode((await readZip(zip)).get('ledger.json')));
+    const ledger = JSON.parse(new TextDecoder().decode((await readZip(zip)).get('technical-proof/ledger.json')));
     expect(ledger.events[0]).toMatchObject({ seq: 0, event_type: 'case_opened' });
   });
 

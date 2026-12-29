@@ -28,7 +28,7 @@ covers how to work, and the traps already hit.
 | `backend/src/db/` | DynamoDB single-table access. `keys.ts` is the **only** place keys are built |
 | `backend/src/state-machine/` | Allowed case state transitions |
 | `backend/src/ledger/` | The hash chain (RFC 8785 + SHA-256). Don't change the hashing; it would break verification of existing records |
-| `backend/src/evidence-pack/` | HL-008: the evidence pack ZIP (`build-pack.ts`), PDF (`pdf.ts`), duty table (`duty-table.ts`) and anchor selection (`anchors.ts`). Pure; the handler loads the data |
+| `backend/src/evidence-pack/` | HL-008: the evidence pack ZIP (`build-pack.ts`), the plain-English wording (`case-history.ts`), PDF drawing (`pdf.ts`), duty table (`duty-table.ts`) and anchor selection (`anchors.ts`). Pure; the handler loads the data |
 | `verifier/` | HL-008: the offline verifier shipped in every pack. `verifier-core.mjs` (no imports, no network) is also what the backend tests run |
 | `backend/src/anchoring/` | HL-009: the Merkle root (`merkle.ts`) and the anchor document shape (`anchor.ts`) the daily anchor sweep writes outside DynamoDB |
 | `backend/test/` | Vitest tests. AWS is mocked, so no account is needed |
@@ -117,6 +117,9 @@ covers how to work, and the traps already hit.
 
 ### Evidence pack and offline verifier (HL-008)
 
+- **Layout (D21):** the ZIP root holds only `READ-ME-FIRST.txt`, `timeline.pdf`, `photos-and-documents/` (files named `<date> photo <n>.<ext>`) and `technical-proof/` (`README.txt`, `verify.html`, `manifest.json`, `ledger.json`, `duties.json`, `anchors/`). Manifest paths are from the ZIP root and keep each file's internal `attachmentId`, which is how the checker matches a readable file name to its sealed hash.
+- **`timeline.pdf` is for non-experts.** All its wording comes from `case-history.ts` (copied from the idea of `Timeline.tsx`'s EVENT_COPY/bodyFor, not imported). Never put a hash, seal, "ledger", event-type code or entry number in it; a test checks every string the PDF draws. A new event type that should appear in the story needs a sentence in `storySentence()`.
+- The checker's page leads with "Nothing has been changed" or "Something has been changed or is missing: ..." (each check has a plain `plain` text and an expert `detail`); codes live under "Details for experts".
 - The pack builder is pure (`backend/src/evidence-pack/`); the handler only loads data. The duty table must come from `computeDeadlines` (via `buildDutyTable`), never a second calculation.
 - `verifier/verifier-core.mjs` must stay import-free and network-free (no `fetch`, no CDN). It re-implements JCS, the hash chain and the Merkle root; if any of those change in the backend, change it here too, or old packs stop verifying.
 - After editing anything in `verifier/`, run `node verifier/build.mjs`. It rewrites `verifier/verify.html` and `backend/src/evidence-pack/verifier-html.generated.ts` (bundled into the Lambda). A test fails if they're stale.

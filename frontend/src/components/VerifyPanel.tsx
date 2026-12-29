@@ -1,8 +1,8 @@
 /**
- * Record verified indicator — visual system section 09. A seal-style
- * panel stating what was checked, how many entries, and when. Failure is
- * precise about where the chain breaks and what still holds. Four states:
- * unchecked, checking, intact, broken. The result is wrapped in
+ * Record check panel. Plain wording only: when all is well it says the record
+ * can't be edited; when the check fails it says so plainly. Entry numbers and
+ * reasons appear only for staff, inside a collapsed "Technical details".
+ * Four states: unchecked, checking, intact, broken. The result is wrapped in
  * role="status" so the outcome is announced once.
  */
 import type { ReactNode } from 'react';
@@ -20,18 +20,10 @@ const TIME_FMT = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
 });
 
-function groupHash(hash: string): string {
-  if (hash.length < 16) return hash;
-  const g = (s: string) => s.match(/.{1,4}/g)?.join(' ') ?? s;
-  return `${g(hash.slice(0, 8))} … ${g(hash.slice(-8))}`;
-}
-
 export function VerifyPanel({
   state,
   result,
   checkedAt,
-  entryCount,
-  chainHead,
   onCheck,
   evidencePack,
   audience,
@@ -39,8 +31,6 @@ export function VerifyPanel({
   state: VerifyState;
   result: VerifyResult | undefined;
   checkedAt: Date | undefined;
-  entryCount: number;
-  chainHead: string | undefined;
   onCheck: () => void;
   /** HL-008: the evidence-pack download button (it needs the sign-in token, so it isn't a plain link). */
   evidencePack: ReactNode;
@@ -51,7 +41,7 @@ export function VerifyPanel({
       <div className="verify" aria-busy="true">
         <span className="verify__spinner" aria-hidden="true" />
         <div className="verify__body">
-          <p className="verify__title">Checking {entryCount} entries…</p>
+          <p className="verify__title">Checking the record…</p>
           <p className="verify__text" style={{ color: 'var(--ink-2)' }}>
             This usually takes a few seconds.
           </p>
@@ -66,17 +56,20 @@ export function VerifyPanel({
         <div className="verify verify--intact" role="status">
           <span className="verify__seal" aria-hidden="true" />
           <div className="verify__body">
-            <p className="verify__title">Record verified intact</p>
-            <p className="verify__text">
-              All {entryCount} entries match their seals. Nothing has been changed or removed since it was recorded.
-            </p>
+            <p className="verify__title">This record can't be edited</p>
+            <p className="verify__text">Nothing has been changed since it was recorded.</p>
             {checkedAt && <p className="verify__meta">Checked {TIME_FMT.format(checkedAt)}</p>}
-            {chainHead && <p className="verify__meta mono">Chain head {groupHash(chainHead)}</p>}
+            <div className="verify__actions">
+              <button type="button" className="btn btn--secondary" onClick={onCheck}>
+                Check again
+              </button>
+            </div>
           </div>
         </div>
       );
     }
     const brokenAt = !result.chain.valid ? result.chain.firstBrokenSeq + 1 : undefined;
+    const reason = !result.chain.valid ? result.chain.reason : '';
     const badFiles = result.attachments.filter((a) => !a.valid).length;
     return (
       <div className="verify verify--broken" role="status">
@@ -84,14 +77,20 @@ export function VerifyPanel({
           !
         </span>
         <div className="verify__body">
-          <p className="verify__title">Record could not be verified</p>
+          <p className="verify__title">This record needs checking</p>
           <p className="verify__text">
-            {brokenAt !== undefined
-              ? `Entry ${brokenAt} does not match its seal.${brokenAt > 1 ? ` Entries 1 to ${brokenAt - 1} are intact.` : ''}`
-              : `${badFiles} photo${badFiles === 1 ? '' : 's'} no longer match${badFiles === 1 ? 'es' : ''} what was uploaded. The written record is intact.`}{' '}
-            Download the evidence pack now and contact HousingLedger support.
+            Something in this record doesn't match what was originally saved. Download the evidence pack and contact HousingLedger support.
           </p>
-          {audience === 'staff' && !result.chain.valid && <p className="verify__meta">{result.chain.reason}</p>}
+          {audience === 'staff' && (
+            <details className="verify__meta">
+              <summary>Technical details</summary>
+              <p>
+                {brokenAt !== undefined
+                  ? `Entry ${brokenAt} does not match. ${reason}`
+                  : `${badFiles} file${badFiles === 1 ? '' : 's'} no longer match${badFiles === 1 ? 'es' : ''} what was uploaded. The written record is intact.`}
+              </p>
+            </details>
+          )}
           {checkedAt && <p className="verify__meta">Checked {TIME_FMT.format(checkedAt)}</p>}
           <div className="verify__actions">
             {evidencePack}
@@ -108,9 +107,7 @@ export function VerifyPanel({
       </span>
       <div className="verify__body">
         <p className="verify__title">Check this record hasn't been changed</p>
-        <p className="verify__text">
-          Every entry is sealed when it's added. Checking compares all {entryCount} entries against their seals.
-        </p>
+        <p className="verify__text">Every step is kept exactly as it was recorded. You can check this at any time.</p>
         <div className="verify__actions">
           <button type="button" className="btn btn--secondary" onClick={onCheck}>
             Check record
@@ -126,19 +123,19 @@ export function VerifyChip({ state, result, onClick }: { state: VerifyState; res
     if (result.overallValid) {
       return (
         <button type="button" className="chip chip--intact" onClick={onClick}>
-          Verified intact
+          Not changed
         </button>
       );
     }
     return (
       <button type="button" className="chip chip--broken" onClick={onClick}>
-        ! {result.chain.valid ? 'Photo mismatch' : `Broken at entry ${result.chain.firstBrokenSeq + 1}`}
+        ! Needs checking
       </button>
     );
   }
   return (
     <button type="button" className="chip chip--idle" onClick={onClick} disabled={state === 'checking'}>
-      {state === 'checking' ? 'Checking…' : 'Not yet verified'}
+      {state === 'checking' ? 'Checking…' : 'Not checked yet'}
     </button>
   );
 }

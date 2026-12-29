@@ -237,6 +237,7 @@ describe('HL-011 evidence pack: complaint references are in the pack', () => {
       { event_type: 'classified', at: '2026-12-01T10:00:00.000Z', payload: { classification: 'significant' } },
       { event_type: 'complaint_linked', at: '2026-12-10T09:00:00.000Z', payload: { stage: 2, reference: 'CMP-900', receivedAt: '2026-12-09T09:00:00.000Z' } },
     ]);
+    const pdfText: string[] = [];
     const pack = await buildEvidencePack({
       caseId: 'case-complaint',
       caseRef: 'HL-CASECOMP',
@@ -252,12 +253,21 @@ describe('HL-011 evidence pack: complaint references are in the pack', () => {
       anchors: [],
       anchorNote: 'no anchors in this test',
       verifierHtml: VERIFIER_HTML,
+      collectPdfText: pdfText,
     });
     const files = await readZip(pack.zip);
     // No new file: the layout is exactly HL-008's documented set.
-    expect([...files.keys()].sort()).toEqual(['README.txt', 'duties.json', 'ledger.json', 'manifest.json', 'timeline.pdf', 'verify.html']);
+    expect([...files.keys()].sort()).toEqual([
+      'READ-ME-FIRST.txt',
+      'technical-proof/README.txt',
+      'technical-proof/duties.json',
+      'technical-proof/ledger.json',
+      'technical-proof/manifest.json',
+      'technical-proof/verify.html',
+      'timeline.pdf',
+    ]);
 
-    const ledger = JSON.parse(new TextDecoder().decode(files.get('ledger.json')!));
+    const ledger = JSON.parse(new TextDecoder().decode(files.get('technical-proof/ledger.json')!));
     const linked = ledger.events.find((e: { event_type: string }) => e.event_type === 'complaint_linked');
     expect(linked.payload).toEqual({ stage: 2, reference: 'CMP-900', receivedAt: '2026-12-09T09:00:00.000Z' });
     expect(complaintsLinkedOn(ledger.events)).toEqual([{ stage: 2, reference: 'CMP-900', receivedAt: '2026-12-09T09:00:00.000Z' }]);
@@ -265,5 +275,7 @@ describe('HL-011 evidence pack: complaint references are in the pack', () => {
     const pdfBytes = files.get('timeline.pdf')!;
     const pdf = await PDFDocument.load(pdfBytes);
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(2);
+    // The plain-English history names the complaint and its reference.
+    expect(pdfText.join('\n')).toMatch(/stage 2 complaint \(reference CMP-900\) was linked/);
   });
 });

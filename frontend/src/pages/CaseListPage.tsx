@@ -25,13 +25,13 @@ const DATE_FMT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'shor
 
 const STATUS_OPTIONS = [
   ['', 'All statuses'],
-  ['reported', 'Reported'],
-  ['triaged', 'Triaged'],
+  ['reported', 'New report'],
+  ['triaged', 'Needs investigating'],
   ['investigated', 'Investigated'],
-  ['summary_sent', 'Summary sent'],
+  ['summary_sent', 'Summary given'],
   ['made_safe', 'Made safe'],
-  ['resolved', 'Resolved'],
-  ['disputed', 'Disputed'],
+  ['resolved', 'Fixed, awaiting tenant'],
+  ['disputed', 'Tenant disagrees'],
 ] as const;
 
 function shortRef(caseId: string): string {

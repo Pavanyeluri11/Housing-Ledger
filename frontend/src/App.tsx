@@ -14,6 +14,7 @@ import { PropertiesPage } from './pages/PropertiesPage';
 import { StaffLogReportPage } from './pages/StaffLogReportPage';
 import { CaseDetailPage } from './pages/CaseDetailPage';
 import { StaffPage } from './pages/StaffPage';
+import { OAuthCallbackPage } from './pages/OAuthCallbackPage';
 import { api } from './lib/api';
 import { isSignedIn, getActivePersona, signOut, type Persona } from './lib/auth';
 import { clearTenantCaseContext } from './lib/tenant-context';
@@ -104,6 +105,7 @@ export function App() {
         <Route path="/sign-in" element={<SignInChooserPage />} />
         <Route path="/tenant/start" element={<TenantStartPage />} />
         <Route path="/landlord/start" element={<LandlordStartPage />} />
+        <Route path="/auth/callback" element={<OAuthCallbackPage />} />
         <Route
           path="/tenant/report"
           element={

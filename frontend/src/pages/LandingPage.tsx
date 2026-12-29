@@ -4,11 +4,10 @@
  *
  * Layout and copy follow HousingLedger Home.dc.html / HANDOFF.md. The case
  * sheet on the right is an illustration with made-up data: its countdown
- * is live (relative to now, so it never goes stale) and "Check record"
- * walks through the same three states as the real VerifyPanel, but no
- * request is made — there is no real case behind it.
+ * is live (relative to now, so it never goes stale). No request is made;
+ * there is no real case behind it.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 const DAY = 86_400_000;
@@ -35,8 +34,6 @@ function pad(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-type VerifyState = 'done' | 'checking';
-
 function CaseSheet() {
   const [anchor] = useState(() => {
     const now = Date.now();
@@ -46,16 +43,11 @@ function CaseSheet() {
     return { start: now + START_OFFSET, due: due.getTime(), made: now };
   });
   const [now, setNow] = useState(Date.now);
-  const [verify, setVerify] = useState<VerifyState>('done');
-  const timer = useRef<number | undefined>();
 
   useEffect(() => {
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const id = window.setInterval(() => setNow(Date.now()), reduce ? 60_000 : 1000);
-    return () => {
-      window.clearInterval(id);
-      window.clearTimeout(timer.current);
-    };
+    return () => window.clearInterval(id);
   }, []);
 
   const left = Math.max(0, anchor.due - now);
@@ -66,13 +58,6 @@ function CaseSheet() {
   const m = Math.floor(left / 60_000) % 60;
   const s = Math.floor(left / 1000) % 60;
   const daysLeft = Math.ceil(left / DAY);
-
-  function runVerify(): void {
-    if (verify === 'checking') return;
-    setVerify('checking');
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setVerify('done'), 1400);
-  }
 
   return (
     <div className="case-sheet">
@@ -122,7 +107,6 @@ function CaseSheet() {
               <span className="entry__text">
                 <strong>Surveyor visited</strong> and logged findings
               </span>
-              <span className="entry__seal">seal c91e·04b7</span>
             </span>
           </li>
           <li className="entry">
@@ -132,7 +116,6 @@ function CaseSheet() {
               <span className="entry__text">
                 <strong>Assessed</strong> as a significant hazard
               </span>
-              <span className="entry__seal">seal 3d20·a7f1</span>
             </span>
           </li>
           <li className="entry">
@@ -142,23 +125,14 @@ function CaseSheet() {
               <span className="entry__text">
                 <strong>You reported it</strong> with 3 photos
               </span>
-              <span className="entry__seal">seal 7f3a·e512</span>
             </span>
           </li>
         </ol>
 
         <div className="seal-strip">
-          <span aria-live="polite">
-            <span className="seal-strip__title">
-              {verify === 'checking' ? 'Checking every seal…' : 'Record checked: nothing has been changed'}
-            </span>
-            <span className="seal-strip__sub">
-              {verify === 'checking' ? 'recomputing 3 of 3 entries' : 'verified just now · 3 entries intact'}
-            </span>
+          <span>
+            <span className="seal-strip__title">Every step is dated and can't be changed afterwards.</span>
           </span>
-          <button type="button" className="seal-strip__btn" onClick={runVerify} aria-busy={verify === 'checking'}>
-            {verify === 'checking' ? 'Checking' : 'Check again'}
-          </button>
         </div>
       </figure>
     </div>
@@ -176,8 +150,8 @@ export function LandingPage() {
               Report a housing problem. Keep a record nobody can <em>quietly change.</em>
             </h1>
             <p className="lp-hero__lead">
-              Tell your landlord about damp, mould or another hazard. Every step is dated, sealed and kept, so you always know what
-              was promised and when.
+              Tell your landlord about damp, mould or another hazard. Every step is dated and kept, so you always know what's
+              happened and when.
             </p>
             <div className="lp-ctas">
               <Link to="/tenant/start" className="btn btn--primary">
@@ -209,7 +183,7 @@ export function LandingPage() {
             <div className="lp-persona">
               <span className="mono-label">Landlords</span>
               <h2>I'm a landlord or housing provider</h2>
-              <p>See every open case with its legal deadline, record what you've done, and export evidence.</p>
+              <p>See every open case with its legal deadline, record what you've done, and download the full case history.</p>
               <Link to="/landlord/start" className="lp-persona__link">
                 Set up your organisation →
               </Link>
@@ -242,7 +216,7 @@ export function LandingPage() {
                 03
               </span>
               <h3>Everything is kept</h3>
-              <p>Each update is sealed. Check the record is unchanged at any time, and download it as evidence.</p>
+              <p>Every update is recorded with its date and can't be edited later. Download the full history whenever you need it.</p>
             </li>
           </ol>
         </section>

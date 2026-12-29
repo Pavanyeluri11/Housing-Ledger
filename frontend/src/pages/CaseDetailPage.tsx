@@ -157,14 +157,11 @@ export function CaseDetailPage() {
   const isEmergency = isEmergencyCase(caseDetail);
   const breached = events.some((e) => e.eventType === 'deadline_breached');
   const canEscalate = persona === 'tenant' && (caseDetail.state === 'disputed' || breached);
-  const chainHead = events.length > 0 ? [...events].sort((a, b) => b.seq - a.seq)[0]!.hash : undefined;
   const verifyPanel = (
     <VerifyPanel
       state={verifyState}
       result={verify}
       checkedAt={checkedAt}
-      entryCount={events.length}
-      chainHead={chainHead}
       onCheck={() => void runVerify()}
       evidencePack={caseId ? <EvidencePackButton caseId={caseId} audience={audience} /> : null}
       audience={audience}
@@ -231,7 +228,7 @@ export function CaseDetailPage() {
                   Chronology
                 </h2>
                 <span className="s-meta">
-                  {events.length} entr{events.length === 1 ? 'y' : 'ies'}, oldest first
+                  {events.length} step{events.length === 1 ? '' : 's'}, oldest first
                 </span>
               </div>
               <Timeline events={events} audience="staff" />

@@ -3,17 +3,21 @@
  * the events, files and anchors and passes their bytes in, so this is unit
  * tested directly and the same fixtures drive the offline verifier's tests.
  *
- * ZIP layout (flat, no top folder):
- *   README.txt                what the pack is and how to check it
- *   verify.html               the offline verifier (verifier/), self-contained
- *   manifest.json             every other file with its SHA-256 and size
- *   ledger.json               every ledger event, exactly as sealed
- *   duties.json               the duty-by-duty table (from computeDeadlines)
- *   timeline.pdf              duty table, timeline, file and anchor list
- *   attachments/<seq>-<attachmentId>.<ext>   photos and documents, original bytes
- *   anchors/<YYYY-MM-DD>.json the org's daily anchors (HL-009), original bytes
+ * ZIP layout (DECISIONS.md D21: readable on top, proof out of sight):
+ *   READ-ME-FIRST.txt             five plain lines: what this is and where to look
+ *   timeline.pdf                  the readable case history
+ *   photos-and-documents/         `<date> photo <n>.<ext>` (original bytes)
+ *   technical-proof/
+ *     README.txt                  for a technical reader
+ *     verify.html                 the offline checker (verifier/), self-contained
+ *     manifest.json               every other file with its SHA-256 and size
+ *     ledger.json                 every ledger event, exactly as sealed
+ *     duties.json                 the duty-by-duty table as data
+ *     anchors/<YYYY-MM-DD>.json   the org's daily anchors (HL-009), original bytes
  *
- * `manifest.json` lists every file but itself. The pack hash recorded in the
+ * `manifest.json` lists every file but itself, by full ZIP path, and keeps
+ * each photo's internal `attachmentId` so the checker can match a readable
+ * file name to the hash sealed in the ledger. The pack hash recorded in the
  * `evidence_pack_exported` event is the SHA-256 of the whole ZIP.
  */
 import { createHash } from 'node:crypto';
@@ -21,7 +25,8 @@ import { zipSync, type Zippable } from 'fflate';
 import type { CaseEvent } from '../domain/types.js';
 import type { DutyRow } from './duty-table.js';
 import { ENDEAVOURS_NOTE } from './duty-table.js';
-import { renderEvidencePdf, type PdfAnchorLine } from './pdf.js';
+import { renderEvidencePdf } from './pdf.js';
+import { buildCaseHistory, londonDateString } from './case-history.js';
 import { verifyChain } from '../ledger/hash-chain.js';
 
 export const PACK_SCHEMA_VERSION = 'housingledger-evidence-pack-v2';
@@ -46,6 +51,10 @@ export interface PackInput {
   readonly caseRef: string;
   readonly orgId: string | undefined;
   readonly hazardLabel: string;
+  /** The property's address lines, when the case is linked to a property. */
+  readonly addressLines?: readonly string[];
+  /** The case's current state (for the plain-English status line). */
+  readonly caseState?: string;
   readonly awarenessAt: string | undefined;
   readonly ruleSetVersion: string;
   readonly generatedAt: string;
@@ -57,6 +66,8 @@ export interface PackInput {
   /** Why the anchors are (or aren't) what they are, for the manifest and PDF. */
   readonly anchorNote: string;
   readonly verifierHtml: string;
+  /** Test hook: receives every string the PDF draws. */
+  readonly collectPdfText?: string[];
 }
 
 export interface ManifestFile {
@@ -106,30 +117,48 @@ function ledgerEventJson(e: CaseEvent): Record<string, unknown> {
   };
 }
 
-function readme(input: PackInput): string {
+const PROOF = 'technical-proof';
+export const ATTACHMENT_DIR = 'photos-and-documents';
+
+function readMeFirst(input: PackInput): string {
   return [
-    `HousingLedger evidence pack: case ${input.caseRef} (${input.caseId})`,
+    `Evidence pack for case ${input.caseRef}, prepared ${input.generatedAt.slice(0, 10)}.`,
+    'Open timeline.pdf first: it is the whole case in plain English.',
+    `The photos and documents sent in with the case are in the folder "${ATTACHMENT_DIR}".`,
+    'The folder "technical-proof" is only for a lawyer or expert who wants to confirm that nothing was changed.',
+    'You can ignore "technical-proof" if you just want to read the case.',
+    '',
+  ].join('\n');
+}
+
+function technicalReadme(input: PackInput): string {
+  return [
+    `HousingLedger evidence pack, technical proof: case ${input.caseRef} (${input.caseId})`,
     `Generated ${input.generatedAt}`,
     '',
-    'What is in this pack',
-    '- timeline.pdf: the duty-by-duty summary, the full timeline, and the list of files.',
-    '- ledger.json: every entry in the case record, exactly as sealed when it was written.',
-    '- duties.json: the duty-by-duty table as data.',
-    '- attachments/: the photos and documents, as originally uploaded.',
-    '- anchors/: daily records of this organisation\'s case seals, kept outside the main database.',
-    '- manifest.json: the SHA-256 of every file above.',
-    '- verify.html: a checker you can run yourself.',
+    'Files in this folder',
+    '- verify.html: an offline checker. Open it in a browser (no network needed, nothing is sent anywhere),',
+    '  then choose the whole ZIP, or the unzipped top-level folder. Choosing only this folder cannot check the photos.',
+    '- manifest.json: SHA-256 and size of every other file in the pack, by path from the ZIP root,',
+    '  with the internal attachmentId of each photo or document.',
+    '- ledger.json: every entry of the case record exactly as sealed.',
+    '  hash = SHA-256( prev_hash as ASCII hex || UTF-8 of RFC 8785 JCS of {case_id, seq, event_type, actor_id, actor_role, at, payload} );',
+    '  seq 0 has a prev_hash of 64 zeros.',
+    '- duties.json: the duty-by-duty table as data, from the HousingLedger rule engine.',
+    '- anchors/: daily records of this organisation\'s case tail hashes, written outside the main database.',
+    '  Each has a Merkle root (SHA-256, odd node paired with itself). A rewrite of the chain after an anchor date is detected.',
     '',
-    'How to check it',
-    'Open verify.html in a web browser (it works with no internet connection and sends nothing anywhere),',
-    'then choose this ZIP file. It recomputes every seal and file hash itself and says which entry or file,',
-    'if any, no longer matches. You do not have to trust HousingLedger to run it: verify.html is plain',
-    'JavaScript you can read, and the method is described at the top of its source.',
+    'What the checker verifies: each file against manifest.json; the hash chain; each photo against the SHA-256 sealed',
+    'when it was uploaded; each written summary against its contentHash; each anchor\'s Merkle root and the case\'s anchored tail.',
+    'verify.html is plain JavaScript you can read. It cannot prove the pack is complete beyond what the ledger and anchors record.',
     '',
-    'The duty table is worked out from the ledger by the HousingLedger rule engine at the time shown above.',
     ENDEAVOURS_NOTE,
     '',
   ].join('\n');
+}
+
+function attachmentName(kind: 'photo' | 'document', date: string, n: number, ext: string): string {
+  return `${date} ${kind} ${n}.${ext}`;
 }
 
 export async function buildEvidencePack(input: PackInput): Promise<BuiltPack> {
@@ -154,63 +183,56 @@ export async function buildEvidencePack(input: PackInput): Promise<BuiltPack> {
       2,
     )}\n`,
   );
-  add('ledger.json', ledgerBytes, { role: 'ledger' }, true);
+  add(`${PROOF}/ledger.json`, ledgerBytes, { role: 'ledger' }, true);
 
   add(
-    'duties.json',
+    `${PROOF}/duties.json`,
     utf8(`${JSON.stringify({ caseId: input.caseId, ruleSetVersion: input.ruleSetVersion, evaluatedAt: input.generatedAt, holidaySource: input.holidaySource, note: ENDEAVOURS_NOTE, duties: input.duties }, null, 2)}\n`),
     { role: 'duties' },
     true,
   );
 
   const missingAttachments: string[] = [];
-  const attachmentLines: { path: string; sha256: string; size: number }[] = [];
+  const historyFiles: { name: string; addedAt: string | undefined }[] = [];
   const sortedAttachments = [...input.attachments].sort((a, b) => (a.addedAtSeq ?? Infinity) - (b.addedAtSeq ?? Infinity) || a.attachmentId.localeCompare(b.attachmentId));
+  const counters = { photo: 0, document: 0 };
   for (const a of sortedAttachments) {
     const ext = EXTENSIONS[a.mime] ?? 'bin';
-    const path = `attachments/${a.addedAtSeq ?? 'x'}-${a.attachmentId}.${ext}`;
+    const kind = a.mime.startsWith('image/') ? 'photo' : 'document';
+    const addedAt = a.addedAtSeq === undefined ? undefined : input.events.find((e) => e.seq === a.addedAtSeq)?.at;
+    counters[kind]++;
+    const name = attachmentName(kind, addedAt ? londonDateString(addedAt) : 'undated', counters[kind], ext);
+    const path = `${ATTACHMENT_DIR}/${name}`;
+    historyFiles.push({ name, addedAt });
     if (!a.bytes) {
       missingAttachments.push(path);
       continue;
     }
     add(path, a.bytes, { role: 'attachment', attachmentId: a.attachmentId, mime: a.mime }, false);
-    attachmentLines.push(listed[listed.length - 1]!);
   }
 
-  const anchorLines: PdfAnchorLine[] = [];
   for (const anchor of [...input.anchors].sort((a, b) => a.anchorDate.localeCompare(b.anchorDate))) {
-    add(`anchors/${anchor.anchorDate}.json`, anchor.bytes, { role: 'anchor', anchorDate: anchor.anchorDate }, true);
-    let merkleRoot = '(unreadable)';
-    let tailSeq: number | undefined;
-    try {
-      const doc = JSON.parse(new TextDecoder().decode(anchor.bytes)) as { merkleRoot?: string; cases?: { caseId: string; tailSeq: number }[] };
-      merkleRoot = String(doc.merkleRoot);
-      tailSeq = doc.cases?.find((c) => c.caseId === input.caseId)?.tailSeq;
-    } catch {
-      // The verifier reports it; the PDF just says it couldn't be read.
-    }
-    anchorLines.push({ anchorDate: anchor.anchorDate, merkleRoot, ...(tailSeq !== undefined ? { tailSeq } : {}) });
+    add(`${PROOF}/anchors/${anchor.anchorDate}.json`, anchor.bytes, { role: 'anchor', anchorDate: anchor.anchorDate }, true);
   }
 
-  const pdfBytes = await renderEvidencePdf({
+  const history = buildCaseHistory({
     caseRef: input.caseRef,
-    caseId: input.caseId,
     hazardLabel: input.hazardLabel,
+    ...(input.addressLines ? { addressLines: input.addressLines } : {}),
     awarenessAt: input.awarenessAt,
-    ruleSetVersion: input.ruleSetVersion,
+    ...(input.caseState ? { caseState: input.caseState } : {}),
     generatedAt: input.generatedAt,
     chainValid: chain.valid,
-    ...(chain.valid ? {} : { chainFailure: `Entry ${chain.firstBrokenSeq}: ${chain.reason}.` }),
     events: input.events,
     duties: input.duties,
-    files: [listed[0]!, listed[1]!, ...attachmentLines],
-    anchors: anchorLines,
-    anchorNote: input.anchorNote,
+    files: historyFiles,
     missingFiles: missingAttachments,
   });
+  const pdfBytes = await renderEvidencePdf(history, { caseRef: input.caseRef, generatedAt: input.generatedAt }, input.collectPdfText);
   add('timeline.pdf', pdfBytes, { role: 'pdf' }, false);
-  add('verify.html', utf8(input.verifierHtml), { role: 'verifier' }, true);
-  add('README.txt', utf8(readme(input)), { role: 'readme' }, true);
+  add(`${PROOF}/verify.html`, utf8(input.verifierHtml), { role: 'verifier' }, true);
+  add(`${PROOF}/README.txt`, utf8(technicalReadme(input)), { role: 'readme' }, true);
+  add('READ-ME-FIRST.txt', utf8(readMeFirst(input)), { role: 'readme' }, true);
 
   const manifest = {
     schemaVersion: PACK_SCHEMA_VERSION,
@@ -227,8 +249,13 @@ export async function buildEvidencePack(input: PackInput): Promise<BuiltPack> {
     files: listed,
   };
   const manifestBytes = utf8(`${JSON.stringify(manifest, null, 2)}\n`);
-  // Manifest first in the archive, so a reader sees it straight away.
-  const zip = zipSync({ 'manifest.json': [manifestBytes, { level: 6, mtime }], ...files });
+  // Readable files first in the archive; the manifest sits in technical-proof/.
+  const zip = zipSync({
+    'READ-ME-FIRST.txt': files['READ-ME-FIRST.txt']!,
+    'timeline.pdf': files['timeline.pdf']!,
+    ...files,
+    [`${PROOF}/manifest.json`]: [manifestBytes, { level: 6, mtime }],
+  });
 
   return {
     zip,

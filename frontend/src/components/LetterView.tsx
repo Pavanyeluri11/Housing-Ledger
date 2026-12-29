@@ -1,7 +1,7 @@
 /**
  * HL-005: the exact written-summary text the tenant was given, as a
  * printable letter. The text is shown verbatim from the ledger event, so it
- * is the same string whose SHA-256 (`contentHash`) /verify checks.
+ * is the same text the record check covers.
  */
 import type { CaseEventView } from '../lib/types';
 
@@ -34,11 +34,6 @@ export function LetterView({ event, audience }: { event: CaseEventView; audience
         </p>
       </header>
       <pre className="letter__text">{text}</pre>
-      {audience === 'staff' && typeof p['contentHash'] === 'string' && (
-        <p className="s-meta mono">
-          SHA-256 {String(p['contentHash']).slice(0, 16)}… · template {String(p['templateVersion'] ?? '')}
-        </p>
-      )}
       <div className="btn-row no-print">
         <button type="button" className="btn btn--secondary" onClick={() => printLetter(text)}>
           Print letter

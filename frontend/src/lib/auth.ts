@@ -16,6 +16,7 @@
  */
 import { CognitoUserPool, CognitoUser, AuthenticationDetails, CognitoUserAttribute } from 'amazon-cognito-identity-js';
 import { localSignIn, localGetAccessToken, localIsSignedIn, localSignOut } from './local-auth';
+import { oauthLogoutUrl } from './oauth';
 
 export type Persona = 'tenant' | 'landlord';
 
@@ -215,6 +216,10 @@ export function signOut(): void {
   const persona = getActivePersona();
   if (persona) poolFor(persona).getCurrentUser()?.signOut();
   sessionStorage.removeItem(PERSONA_KEY);
+  // D22: a Google session also lives on the Cognito domain; end it there too,
+  // so a shared computer doesn't sign the next person straight back in.
+  const logoutUrl = oauthLogoutUrl();
+  if (logoutUrl) window.location.assign(logoutUrl);
 }
 
 export function isSignedIn(): boolean {

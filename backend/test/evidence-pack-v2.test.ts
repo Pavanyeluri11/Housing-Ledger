@@ -24,7 +24,7 @@ import * as verifier from '../../verifier/verifier-core.mjs';
 import { buildVerifierHtml, buildVerifierModule } from '../../verifier/build.mjs';
 
 const { verifyPack, readZip, canonicalize } = verifier as {
-  verifyPack: (files: Map<string, Uint8Array>) => Promise<{ ok: boolean; failures: string[]; warnings: string[]; checks: { name: string; ok: boolean; detail: string }[]; info: { firstBrokenSeq?: number } }>;
+  verifyPack: (files: Map<string, Uint8Array>) => Promise<{ ok: boolean; failures: string[]; warnings: string[]; checks: { name: string; ok: boolean; detail: string; plain: string }[]; info: { firstBrokenSeq?: number } }>;
   readZip: (bytes: Uint8Array) => Promise<Map<string, Uint8Array>>;
   canonicalize: (value: unknown) => string;
 };
@@ -106,15 +106,19 @@ async function unzipped(input = packInput()): Promise<Map<string, Uint8Array>> {
   return readZip(pack.zip);
 }
 
+type Report = Awaited<ReturnType<typeof verifyPack>>;
+/** The expert-level wording of each failed check (what "Details for experts" shows). */
+const technical = (r: Report): string[] => r.checks.filter((c) => !c.ok).map((c) => c.detail);
+
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
 const bytes = (s: string) => new TextEncoder().encode(s);
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 
 /** Rewrites manifest.json so its hash for `path` matches the (tampered) file: a careful forger's next step. */
 function fixManifest(files: Map<string, Uint8Array>, path: string): void {
-  const manifest = JSON.parse(text(files.get('manifest.json')!));
+  const manifest = JSON.parse(text(files.get('technical-proof/manifest.json')!));
   manifest.files = manifest.files.map((f: { path: string }) => (f.path === path ? { ...f, sha256: sha(files.get(path)!) } : f));
-  files.set('manifest.json', bytes(JSON.stringify(manifest)));
+  files.set('technical-proof/manifest.json', bytes(JSON.stringify(manifest)));
 }
 
 describe('HL-008 evidence pack ZIP', () => {
@@ -122,24 +126,25 @@ describe('HL-008 evidence pack ZIP', () => {
     const pack = await buildEvidencePack(packInput());
     const files = await readZip(pack.zip);
     expect([...files.keys()].sort()).toEqual([
-      'README.txt',
-      'anchors/2026-12-15.json',
-      'anchors/2026-12-18.json',
-      'attachments/1-att-1.jpg',
-      'duties.json',
-      'ledger.json',
-      'manifest.json',
+      'READ-ME-FIRST.txt',
+      'photos-and-documents/2026-12-14 photo 1.jpg',
+      'technical-proof/README.txt',
+      'technical-proof/anchors/2026-12-15.json',
+      'technical-proof/anchors/2026-12-18.json',
+      'technical-proof/duties.json',
+      'technical-proof/ledger.json',
+      'technical-proof/manifest.json',
+      'technical-proof/verify.html',
       'timeline.pdf',
-      'verify.html',
     ]);
-    const manifest = JSON.parse(text(files.get('manifest.json')!));
+    const manifest = JSON.parse(text(files.get('technical-proof/manifest.json')!));
     expect(manifest.schemaVersion).toBe('housingledger-evidence-pack-v2');
     for (const f of manifest.files) expect(sha(files.get(f.path)!)).toBe(f.sha256);
     expect(pack.packSha256).toBe(sha(pack.zip));
     // The photo is the original bytes, not re-encoded.
-    expect(files.get('attachments/1-att-1.jpg')).toEqual(PHOTO);
+    expect(files.get('photos-and-documents/2026-12-14 photo 1.jpg')).toEqual(PHOTO);
     // ledger.json holds the events exactly as sealed.
-    expect(JSON.parse(text(files.get('ledger.json')!)).events.map((e: CaseEvent) => e.hash)).toEqual(EVENTS.map((e) => e.hash));
+    expect(JSON.parse(text(files.get('technical-proof/ledger.json')!)).events.map((e: CaseEvent) => e.hash)).toEqual(EVENTS.map((e) => e.hash));
   });
 
   it('renders a real PDF with the duty table first', async () => {
@@ -148,7 +153,7 @@ describe('HL-008 evidence pack ZIP', () => {
     expect(text(pdf.slice(0, 5))).toBe('%PDF-');
     const doc = await PDFDocument.load(pdf);
     expect(doc.getPageCount()).toBeGreaterThanOrEqual(2);
-    expect(doc.getTitle()).toBe('Evidence pack HL-C0FFEE00');
+    expect(doc.getTitle()).toBe('Case history HL-C0FFEE00');
   });
 
   it('is deterministic for the same input', async () => {
@@ -159,10 +164,11 @@ describe('HL-008 evidence pack ZIP', () => {
 
   it('lists a file that could not be read as missing, and the verifier fails on it', async () => {
     const pack = await buildEvidencePack(packInput({ attachments: [{ attachmentId: 'att-1', mime: 'image/jpeg', addedAtSeq: 1, bytes: undefined }] }));
-    expect(pack.missingAttachments).toEqual(['attachments/1-att-1.jpg']);
+    expect(pack.missingAttachments).toEqual(['photos-and-documents/2026-12-14 photo 1.jpg']);
     const report = await verifyPack(await readZip(pack.zip));
     expect(report.ok).toBe(false);
-    expect(report.failures.join('\n')).toMatch(/event 1 \(att-1\) is not in this pack/);
+    expect(technical(report).join('\n')).toMatch(/event 1 \(att-1\) is not in this pack/);
+    expect(report.failures[0]).toMatch(/^A photo or document that was added on 2026-12-14 09:05 UTC is missing from the pack/);
   });
 
   it('handles characters the PDF font cannot draw (the exact text stays in ledger.json)', async () => {
@@ -170,6 +176,100 @@ describe('HL-008 evidence pack ZIP', () => {
     const pack = await buildEvidencePack(packInput({ events }));
     const report = await verifyPack(await readZip(pack.zip));
     expect(report.ok).toBe(true);
+  });
+});
+
+describe('HL-008 plain-English pack', () => {
+  const BANNED = [/\bSHA/i, /hash/i, /seal/i, /merkle/i, /ledger/i, /\b[0-9a-f]{64}\b/i, /Entry #/i, /[a-z]+_[a-z_]+/];
+
+  it('the PDF text contains no technical words and no 64-character codes', async () => {
+    const drawn: string[] = [];
+    const letter = 'Dear tenant, we found damp.';
+    const events = chain([...STEPS, { event_type: 'summary_sent', at: '2026-12-20T09:00:00.000Z', payload: { summary: letter, contentHash: sha(bytes(letter)), givenAt: '2026-12-20T09:00:00.000Z', method: 'email' } }]);
+    await buildEvidencePack(packInput({ events, collectPdfText: drawn }));
+    const all = drawn.join('\n');
+    expect(drawn.length).toBeGreaterThan(20);
+    expect(all).toContain(letter);
+    for (const re of BANNED) expect(all).not.toMatch(re);
+  });
+
+  it('each letter has a plain "In short" summary above the full text, built from what staff recorded', async () => {
+    const drawn: string[] = [];
+    const letter = 'Dear tenant, we found damp.';
+    const events = chain([
+      ...STEPS,
+      {
+        event_type: 'summary_sent',
+        at: '2026-12-20T09:00:00.000Z',
+        payload: {
+          summary: letter,
+          contentHash: sha(bytes(letter)),
+          givenAt: '2026-12-20T09:00:00.000Z',
+          method: 'email',
+          contents: {
+            hazardFound: true,
+            hazardLevel: 'significant',
+            actions: [{ kind: 'safety_work', description: 'Treat the damp wall', targetBegin: '2026-12-22', targetComplete: '2026-12-29' }],
+          },
+        },
+      },
+    ]);
+    await buildEvidencePack(packInput({ events, collectPdfText: drawn }));
+    const all = drawn.join('\n');
+    const short = all.indexOf('In short');
+    const full = all.indexOf('The full letter, as the tenant received it');
+    expect(short).toBeGreaterThan(-1);
+    expect(full).toBeGreaterThan(short);
+    expect(all.indexOf(letter)).toBeGreaterThan(full);
+    const summary = all.slice(short, full);
+    expect(summary).toContain('The investigation found a significant hazard.');
+    expect(summary).toContain('Repair to make it safe: Treat the damp wall.');
+    expect(summary).toContain('Planned to start by 22 Dec 2026 and finish by 29 Dec 2026.');
+    expect(summary).toContain('Given to the tenant by email on 20 Dec 2026, 09:00.');
+    for (const re of BANNED) expect(summary).not.toMatch(re);
+  });
+
+  it('the PDF reads as a case history: summary, duty table, story, files, about', async () => {
+    const drawn: string[] = [];
+    await buildEvidencePack(packInput({ collectPdfText: drawn, addressLines: ['1 High Street', 'AB1 2CD'], caseState: 'investigated' }));
+    const all = drawn.join('\n');
+    for (const needle of [
+      'Case history',
+      'HL-C0FFEE00',
+      '1 High Street, AB1 2CD',
+      'Damp and mould',
+      '14 Dec 2026, 09:00',
+      'Investigated. The written summary for the tenant is due.',
+      'What the law requires and where this stands',
+      'Met',
+      'Missed',
+      'What happened',
+      '16 Dec 2026, 10:00: Staff recorded that the investigation was done.',
+      'Photos and documents',
+      '2026-12-14 photo 1.jpg',
+      'About this record',
+      'technical-proof',
+      'cannot be edited or deleted afterwards',
+    ]) expect(all).toContain(needle);
+    const order = ['Case history', 'What the law requires', 'What happened', 'Photos and documents', 'About this record'].map((h) => all.indexOf(h));
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('READ-ME-FIRST.txt is five plain lines, and technical-proof has a README', async () => {
+    const files = await unzipped();
+    const lines = text(files.get('READ-ME-FIRST.txt')!).trim().split('\n');
+    expect(lines.length).toBeLessThanOrEqual(5);
+    expect(lines.join(' ')).toMatch(/timeline\.pdf/);
+    expect(lines.join(' ')).toMatch(/photos-and-documents/);
+    expect(lines.join(' ')).toMatch(/technical-proof/);
+    expect(text(files.get('technical-proof/README.txt')!)).toMatch(/verify\.html/);
+    expect([...files.keys()].filter((k) => !k.includes('/')).sort()).toEqual(['READ-ME-FIRST.txt', 'timeline.pdf']);
+  });
+
+  it('every check has a plain and an expert wording', async () => {
+    const report = await verifyPack(await unzipped());
+    expect(report.ok).toBe(true);
+    expect(report.checks.every((c) => c.plain && c.detail)).toBe(true);
   });
 });
 
@@ -189,6 +289,14 @@ describe('HL-008 offline verifier: untouched pack', () => {
     expect((await verifyPack(foldered)).ok).toBe(true);
   });
 
+  it('also passes when a hand-unzipped folder is picked, or only loose files', async () => {
+    const files = await unzipped();
+    const picked = new Map([...files].map(([k, v]) => [`Case folder/${k}`, v]));
+    expect((await verifyPack(picked)).ok).toBe(true);
+    const loose = new Map([...files].map(([k, v]) => [k.split('/').pop()!, v]));
+    expect((await verifyPack(loose)).ok).toBe(true);
+  });
+
   it('warns, but does not fail, when a pack has no anchors', async () => {
     const report = await verifyPack(await unzipped(packInput({ anchors: [], anchorNote: 'none yet' })));
     expect(report.ok).toBe(true);
@@ -199,53 +307,56 @@ describe('HL-008 offline verifier: untouched pack', () => {
 describe('HL-008 offline verifier: tampering is caught and named', () => {
   it('one byte of ledger.json changed: fails, names ledger.json and the event', async () => {
     const files = await unzipped();
-    const ledger = files.get('ledger.json')!.slice();
+    const ledger = files.get('technical-proof/ledger.json')!.slice();
     const at = text(ledger).indexOf('Contractor booked');
     ledger[at] = 'c'.charCodeAt(0); // "Contractor" -> "contractor"
-    files.set('ledger.json', ledger);
+    files.set('technical-proof/ledger.json', ledger);
 
     const report = await verifyPack(files);
     expect(report.ok).toBe(false);
-    expect(report.failures.join('\n')).toMatch(/ledger\.json does not match the SHA-256 in manifest\.json/);
-    expect(report.failures.join('\n')).toMatch(/breaks at event 4 \(comment_added, 2026-12-17T11:00:00\.000Z\)/);
+    expect(technical(report).join('\n')).toMatch(/ledger\.json does not match the SHA-256 in manifest\.json/);
+    expect(technical(report).join('\n')).toMatch(/breaks at event 4 \(comment_added, 2026-12-17T11:00:00\.000Z\)/);
+    expect(report.failures[0]).toBe('The case record (ledger.json) has been changed.');
     expect(report.info.firstBrokenSeq).toBe(4);
 
     // A forger who also fixes manifest.json is still caught by the chain.
-    fixManifest(files, 'ledger.json');
+    fixManifest(files, 'technical-proof/ledger.json');
     const again = await verifyPack(files);
     expect(again.ok).toBe(false);
-    expect(again.failures[0]).toMatch(/event 4 .*no longer match its seal/);
+    expect(technical(again)[0]).toMatch(/event 4 .*no longer match its seal/);
+    expect(again.failures[0]).toBe('The step dated 2026-12-17 11:00 UTC was changed after it was recorded.');
     // The 18 Dec anchor recorded event 4's original seal, so it disagrees too.
-    expect(again.failures[1]).toMatch(/Anchor anchors\/2026-12-18\.json: event 4 now hashes to/);
+    expect(technical(again)[1]).toMatch(/Anchor technical-proof\/anchors\/2026-12-18\.json: event 4 now hashes to/);
     expect(again.failures).toHaveLength(2);
   });
 
   it('a byte of ledger.json changed so it is no longer JSON: fails and says so', async () => {
     const files = await unzipped();
-    const ledger = files.get('ledger.json')!.slice();
+    const ledger = files.get('technical-proof/ledger.json')!.slice();
     ledger[0] = 'X'.charCodeAt(0);
-    files.set('ledger.json', ledger);
+    files.set('technical-proof/ledger.json', ledger);
     const report = await verifyPack(files);
     expect(report.ok).toBe(false);
-    expect(report.failures.join('\n')).toMatch(/ledger\.json is not valid JSON/);
+    expect(technical(report).join('\n')).toMatch(/ledger\.json is not valid JSON/);
   });
 
   it('one byte of the photo changed: fails, names the file and the sealing event', async () => {
     const files = await unzipped();
-    const photo = files.get('attachments/1-att-1.jpg')!.slice();
+    const photo = files.get('photos-and-documents/2026-12-14 photo 1.jpg')!.slice();
     photo[100] = photo[100]! ^ 0x01;
-    files.set('attachments/1-att-1.jpg', photo);
-    fixManifest(files, 'attachments/1-att-1.jpg');
+    files.set('photos-and-documents/2026-12-14 photo 1.jpg', photo);
+    fixManifest(files, 'photos-and-documents/2026-12-14 photo 1.jpg');
 
     const report = await verifyPack(files);
     expect(report.ok).toBe(false);
     expect(report.failures).toHaveLength(1);
-    expect(report.failures[0]).toMatch(/attachments\/1-att-1\.jpg does not match the SHA-256 sealed in the ledger at event 1/);
+    expect(technical(report)[0]).toMatch(/photos-and-documents\/2026-12-14 photo 1\.jpg does not match the SHA-256 sealed in the ledger at event 1/);
+    expect(report.failures[0]).toBe('The photo or document "2026-12-14 photo 1.jpg" has been changed since it was uploaded.');
   });
 
   it('one byte of an anchor changed: fails and names the anchor', async () => {
     const files = await unzipped();
-    const path = 'anchors/2026-12-15.json';
+    const path = 'technical-proof/anchors/2026-12-15.json';
     const anchor = files.get(path)!.slice();
     const doc = text(anchor);
     const at = doc.indexOf('"tailHash": "') + '"tailHash": "'.length;
@@ -256,7 +367,8 @@ describe('HL-008 offline verifier: tampering is caught and named', () => {
     const report = await verifyPack(files);
     expect(report.ok).toBe(false);
     expect(report.failures).toHaveLength(1);
-    expect(report.failures[0]).toMatch(/Anchor anchors\/2026-12-15\.json: its Merkle root does not recompute/);
+    expect(technical(report)[0]).toMatch(/Anchor technical-proof\/anchors\/2026-12-15\.json: its Merkle root does not recompute/);
+    expect(report.failures[0]).toMatch(/daily independent record .*has been changed/);
   });
 
   it('a whole-chain rewrite (every seal recomputed) is caught by the anchor from before it (HL-009 done-when)', async () => {
@@ -271,18 +383,20 @@ describe('HL-008 offline verifier: tampering is caught and named', () => {
     const report = await verifyPack(files);
     expect(report.checks.find((c) => c.name === 'Ledger chain')!.ok).toBe(true);
     expect(report.ok).toBe(false);
-    expect(report.failures[0]).toMatch(/event 4 now hashes to .* but on 2026-12-18 the anchor recorded .*rewritten after that date/);
+    expect(technical(report)[0]).toMatch(/event 4 now hashes to .* but on 2026-12-18 the anchor recorded .*rewritten after that date/);
+    expect(report.failures[0]).toMatch(/no longer matches the independent record made on 2026-12-18/);
   });
 
   it('a removed event is named', async () => {
     const files = await unzipped();
-    const ledger = JSON.parse(text(files.get('ledger.json')!));
+    const ledger = JSON.parse(text(files.get('technical-proof/ledger.json')!));
     ledger.events.splice(2, 1);
-    files.set('ledger.json', bytes(JSON.stringify(ledger)));
-    fixManifest(files, 'ledger.json');
+    files.set('technical-proof/ledger.json', bytes(JSON.stringify(ledger)));
+    fixManifest(files, 'technical-proof/ledger.json');
     const report = await verifyPack(files);
     expect(report.ok).toBe(false);
-    expect(report.failures.join('\n')).toMatch(/Entry 2 of the ledger is missing or out of order/);
+    expect(technical(report).join('\n')).toMatch(/Entry 2 of the ledger is missing or out of order/);
+    expect(report.failures.join('\n')).toMatch(/A step is missing from the case record/);
   });
 });
 

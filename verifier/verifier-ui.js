@@ -25,21 +25,24 @@
   function show(report) {
     out.replaceChildren();
     var banner = el('div', report.ok ? 'banner ok' : 'banner bad');
-    banner.appendChild(el('p', 'banner-title', report.ok ? 'Pack verified: nothing has been changed' : 'Pack NOT verified: something has been changed or is missing'));
-    if (report.info && report.info.caseId) {
-      banner.appendChild(el('p', null, 'Case ' + (report.info.caseRef || '') + ' (' + report.info.caseId + '), pack generated ' + (report.info.generatedAt || 'unknown') + '.'));
+    if (report.ok) {
+      banner.appendChild(el('p', 'banner-title', 'Nothing has been changed'));
+      banner.appendChild(el('p', null, 'Everything in this pack matches what was recorded at the time: the case record, the photos and documents, and the letters.'));
+    } else {
+      banner.appendChild(el('p', 'banner-title', 'Something has been changed or is missing: ' + report.failures[0]));
+      if (report.failures.length > 1) {
+        banner.appendChild(el('p', null, 'Also found:'));
+        var more = el('ul', 'notes');
+        report.failures.slice(1).forEach(function (f) {
+          more.appendChild(el('li', null, f));
+        });
+        banner.appendChild(more);
+      }
     }
-    if (!report.ok) banner.appendChild(el('p', null, 'First problem: ' + report.failures[0]));
+    if (report.info && report.info.caseRef) {
+      banner.appendChild(el('p', null, 'Case ' + report.info.caseRef + '.'));
+    }
     out.appendChild(banner);
-
-    var list = el('ul', 'checks');
-    report.checks.forEach(function (c) {
-      var li = el('li', c.ok ? 'pass' : 'fail');
-      li.appendChild(el('strong', null, (c.ok ? 'PASS  ' : 'FAIL  ') + c.name + ': '));
-      li.appendChild(document.createTextNode(c.detail));
-      list.appendChild(li);
-    });
-    out.appendChild(list);
 
     if (report.warnings.length) {
       out.appendChild(el('h2', null, 'Notes'));
@@ -49,18 +52,33 @@
       });
       out.appendChild(notes);
     }
+
+    var details = el('details', 'expert');
+    details.appendChild(el('summary', null, 'Details for experts'));
+    if (report.info && report.info.caseId) {
+      details.appendChild(el('p', null, 'Case ID ' + report.info.caseId + ', pack generated ' + (report.info.generatedAt || 'unknown') + '.'));
+    }
+    var list = el('ul', 'checks');
+    report.checks.forEach(function (c) {
+      var li = el('li', c.ok ? 'pass' : 'fail');
+      li.appendChild(el('strong', null, (c.ok ? 'PASS  ' : 'FAIL  ') + c.name + ': '));
+      li.appendChild(document.createTextNode(c.detail));
+      list.appendChild(li);
+    });
+    details.appendChild(list);
+    out.appendChild(details);
   }
 
   function showError(message) {
     out.replaceChildren();
     var banner = el('div', 'banner bad');
-    banner.appendChild(el('p', 'banner-title', 'Could not check this pack'));
+    banner.appendChild(el('p', 'banner-title', 'This pack could not be checked'));
     banner.appendChild(el('p', null, message));
     out.appendChild(banner);
   }
 
   async function run(getFiles) {
-    out.replaceChildren(el('p', null, 'Checking...'));
+    out.replaceChildren(el('p', null, 'Checking, please wait...'));
     try {
       show(await verifyPack(await getFiles()));
     } catch (err) {
