@@ -6,14 +6,15 @@
  * db/case-store.ts's appendCaseEvent itself, so the "derived, not primary"
  * nature stays visible in the call graph).
  */
-import { PutCommand, DeleteCommand } from '@aws-sdk/lib-dynamodb';
+import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import { ddb, TABLE_NAME } from '../db/client.js';
 import { deadlinePk, deadlineSk, caseGsi1PkOpenByOrg, caseGsi1SkByDueDate, casePkByOrg, casePkByOwner, caseSk } from '../db/keys.js';
 import { loadAllEvents } from '../db/case-store.js';
 import { computeDeadlines } from '../clock/rule-engine.js';
-import { AWAAB_PHASE_1_RULE_SET } from '../clock/rule-sets/awaab-phase-1.js';
+import { ruleSetByVersion } from '../clock/select-rule-set.js';
 import { isOpenState } from '../state-machine/case-state-machine.js';
 import type { HolidaySet } from '../clock/bank-holidays.js';
+import { openingEventOf } from '../domain/types.js';
 import type { DeadlineRecord, CaseRecord } from '../db/records.js';
 import { GetCommand } from '@aws-sdk/lib-dynamodb';
 
@@ -24,7 +25,13 @@ export async function recomputeAndCacheDeadlines(
   holidays: HolidaySet,
 ): Promise<DeadlineRecord[]> {
   const events = await loadAllEvents(caseId);
-  const deadlines = computeDeadlines(AWAAB_PHASE_1_RULE_SET, events, holidays, new Date());
+  // HL-001: each case keeps the rule set it was opened under; the version is
+  // in the `submitted` event payload (and on the case record).
+  // HL-002: staff-logged cases carry it in `case_opened` instead.
+  const openingEvent = openingEventOf(events);
+  const versionInLog = openingEvent?.payload['rule_set_version'];
+  const ruleSet = ruleSetByVersion(typeof versionInLog === 'string' ? versionInLog : undefined);
+  const deadlines = computeDeadlines(ruleSet, events, holidays, new Date());
 
   const nowIso = new Date().toISOString();
   const records: DeadlineRecord[] = deadlines.map((d) => ({
@@ -38,6 +45,10 @@ export async function recomputeAndCacheDeadlines(
     status: d.status,
     is_product_target: d.isProductTarget,
     started_by_seq: d.startedBySeq,
+    rule_set_version: ruleSet.version,
+    ...(d.source_url ? { source_url: d.source_url } : {}),
+    ...(d.source_section ? { source_section: d.source_section } : {}),
+    ...(d.needsLegalConfirmation ? { needs_legal_confirmation: true } : {}),
     updated_at: nowIso,
   }));
 
@@ -68,8 +79,13 @@ export async function recomputeAndCacheDeadlines(
     const stale = ((existingDeadlines.Items as DeadlineRecord[] | undefined) ?? []).filter(
       (d) => !stillApplicableRuleIds.has(d.rule_id),
     );
+    // DeleteItem is denied on this table for every app role (ledger
+    // immutability), so a stale cached deadline is overwritten as
+    // `superseded` rather than deleted. Readers skip superseded rows.
     await Promise.all(
-      stale.map((d) => ddb.send(new DeleteCommand({ TableName: TABLE_NAME, Key: { PK: d.PK, SK: d.SK } }))),
+      stale
+        .filter((d) => d.status !== 'superseded')
+        .map((d) => ddb.send(new PutCommand({ TableName: TABLE_NAME, Item: { ...d, status: 'superseded', updated_at: nowIso } }))),
     );
 
     // Nearest open, non-product-target due date drives the org dashboard's

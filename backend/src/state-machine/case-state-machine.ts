@@ -31,6 +31,8 @@ const fixed = (to: CaseState) => () => to;
 
 export const TRANSITIONS: readonly TransitionRule[] = [
   { from: 'draft', event: 'submitted', resolve: fixed('reported') },
+  // HL-002: staff logged a report that reached the landlord another way.
+  { from: 'draft', event: 'case_opened', resolve: fixed('reported') },
 
   {
     from: 'reported',
@@ -43,13 +45,53 @@ export const TRANSITIONS: readonly TransitionRule[] = [
     },
   },
 
+  // HL-015: correct a mistaken classification before investigation is
+  // logged. The new classification decides the state; the handler checks the
+  // reason and works out `from` from the log (state-machine/reclassify.ts).
+  ...(['triaged', 'normal_repair'] as const).map(
+    (from): TransitionRule => ({
+      from,
+      event: 'reclassified',
+      resolve: (payload) => {
+        const to = payload['to'];
+        if (to === 'emergency' || to === 'significant') return 'triaged';
+        if (to === 'not_significant') return 'normal_repair';
+        return undefined;
+      },
+    }),
+  ),
+
   { from: 'triaged', event: 'investigation_logged', resolve: fixed('investigated') },
   { from: 'investigated', event: 'summary_sent', resolve: fixed('summary_sent') },
+  // HL-005: a summary can still be given after the home was made safe
+  // straight from `investigated` (e.g. the works were not all finished
+  // within 3 working days after all). The case stays where it is.
+  { from: 'made_safe', event: 'summary_sent', resolve: fixed('made_safe') },
+  { from: 'resolved', event: 'summary_sent', resolve: fixed('resolved') },
 
   { from: 'summary_sent', event: 'made_safe', resolve: fixed('made_safe') },
   { from: 'summary_sent', event: 'alt_accommodation_offered', resolve: fixed('made_safe') },
 
+  // HL-001: summary_sent is no longer the only way to made_safe. When no
+  // written summary is needed (all works done within 3 working days, [G1]
+  // section 7), the case goes straight from investigated to made_safe, and
+  // the payload must say so.
+  // HL-005: under rule set awaab-phase2-2026-11-30-r2 this flag no longer
+  // waives anything; it only says "made safe before the summary". The
+  // summary duty ends with a summary_sent or a validated
+  // works_completed_notice (handlers/add-case-event.ts).
+  {
+    from: 'investigated',
+    event: 'made_safe',
+    resolve: (payload) => (payload['summary_exempt'] === true ? 'made_safe' : undefined),
+  },
+
+  // HL-001: spw_completed is the Phase 2 name; further_works_done is kept as
+  // its alias so old cases still move. spw_begun and spw_steps_taken are
+  // informational (not listed here): they can be recorded from any state,
+  // because the 5-working-day "begin" duty runs alongside make-safe.
   { from: 'made_safe', event: 'further_works_done', resolve: fixed('resolved') },
+  { from: 'made_safe', event: 'spw_completed', resolve: fixed('resolved') },
 
   { from: 'resolved', event: 'tenant_confirmed', resolve: fixed('closed') },
   // "no response for 10 working days" is a time-based auto-transition fired

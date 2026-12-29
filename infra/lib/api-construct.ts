@@ -24,11 +24,15 @@ import { bedrockModelFor } from './bedrock-model';
 export interface ApiConstructProps {
   readonly table: Table;
   readonly uploadBucket: Bucket;
+  /** HL-009 anchors; HL-008's evidence-pack export reads them (read-only). */
+  readonly anchorBucket: Bucket;
   readonly tenantPool: UserPool;
   readonly tenantPoolClient: UserPoolClient;
   readonly landlordPool: UserPool;
   readonly landlordPoolClient: UserPoolClient;
   readonly sesFromAddress: string;
+  /** The staff site, for links in notification emails (HL-016). */
+  readonly siteUrl: string;
 }
 
 type TableGrant = 'read' | 'write' | 'readwrite' | 'none';
@@ -106,6 +110,51 @@ export class ApiConstruct extends Construct {
       grantTable: 'readwrite', // requireMembership() reads the caller's membership record before the invite is written
     });
 
+    // HL-017: the properties screen. Staff/admin checks happen in the handlers.
+    this.route('GET', '/orgs/{orgId}/properties', 'handlers/list-properties.ts', { authorizer: landlordAuthorizer, env: commonEnv, grantTable: 'read' });
+    this.route('POST', '/orgs/{orgId}/properties/{propertyId}/invites/{inviteId}/revoke', 'handlers/revoke-invite.ts', {
+      authorizer: landlordAuthorizer,
+      env: commonEnv,
+      grantTable: 'readwrite', // reads the membership and the invite, then Puts the invite back revoked
+    });
+
+    // HL-002: staff log a report from any channel (phone, letter, visit...).
+    this.route('POST', '/orgs/{orgId}/cases', 'handlers/staff-open-case.ts', {
+      authorizer: landlordAuthorizer,
+      env: commonEnv,
+      grantTable: 'readwrite', // reads membership + property, then appendCaseEvent() reads before it writes
+    });
+
+    // HL-007: staff accounts and roles. Admin/role checks happen in the handlers (backend/src/auth/roles.ts).
+    const landlordPoolEnv = { ...commonEnv, LANDLORD_POOL_ID: props.landlordPool.userPoolId };
+    this.route('POST', '/orgs/{orgId}/staff-invites', 'handlers/create-staff-invite.ts', {
+      authorizer: landlordAuthorizer,
+      env: landlordPoolEnv,
+      grantTable: 'readwrite', // reads the admin's membership, then writes the new one
+      // Cognito sends its own invite email (no SES); AdminGetUser finds an existing landlord account.
+      extraStatements: [
+        new iam.PolicyStatement({ actions: ['cognito-idp:AdminCreateUser', 'cognito-idp:AdminGetUser'], resources: [props.landlordPool.userPoolArn] }),
+      ],
+    });
+    this.route('GET', '/orgs/{orgId}/staff', 'handlers/list-staff.ts', {
+      authorizer: landlordAuthorizer,
+      env: landlordPoolEnv,
+      grantTable: 'read',
+      // Display names (emails) are looked up, never stored.
+      extraStatements: [new iam.PolicyStatement({ actions: ['cognito-idp:ListUsers'], resources: [props.landlordPool.userPoolArn] })],
+    });
+    this.route('POST', '/orgs/{orgId}/staff/{userId}/role', 'handlers/set-staff-role.ts', {
+      authorizer: landlordAuthorizer,
+      env: commonEnv,
+      grantTable: 'readwrite', // reads both membership rows, then Puts them back with the new role
+    });
+    this.route('GET', '/me/orgs', 'handlers/list-my-orgs.ts', { authorizer: landlordAuthorizer, env: commonEnv, grantTable: 'read' });
+    this.route('POST', '/cases/{caseId}/owner', 'handlers/assign-case-owner.ts', {
+      authorizer: landlordAuthorizer,
+      env: commonEnv,
+      grantTable: 'readwrite', // appendCaseEvent() reads before it writes
+    });
+
     // --- invite redemption: tenant pool (new tenant accepting an invite) ---
     this.route('POST', '/invites/redeem', 'handlers/redeem-invite.ts', { authorizer: tenantAuthorizer, env: commonEnv, grantTable: 'readwrite' });
     // Returning tenant: recover where reports go once the browser session that held it is gone.
@@ -114,7 +163,9 @@ export class ApiConstruct extends Construct {
     // --- case routes: dual-pool (tenant OR landlord staff/admin) ---
     this.route('POST', '/cases', 'handlers/submit-report.ts', {
       authorizer: tenantAuthorizer,
-      env: { ...commonEnv, SES_FROM_ADDRESS: props.sesFromAddress },
+      env: { ...commonEnv, SES_FROM_ADDRESS: props.sesFromAddress, SITE_URL: props.siteUrl, TENANT_POOL_ID: props.tenantPool.userPoolId },
+      // HL-016 sends two emails (each capped at 4s) after the report is saved.
+      timeout: cdk.Duration.seconds(20),
       // readwrite, not write-only: appendCaseEvent() reads the case
       // record and the current chain tail (GetItem/Query) before writing
       // the event. Found by live-testing against the real deployed
@@ -122,7 +173,11 @@ export class ApiConstruct extends Construct {
       // unit test suite mocks DynamoDB entirely and so never exercises
       // real IAM policy enforcement; only a genuine deployment can.
       grantTable: 'readwrite',
-      extraStatements: [sesSendStatement(props.sesFromAddress)],
+      extraStatements: [
+        sesSendStatement(props.sesFromAddress),
+        // Access tokens carry no email claim, so the tenant receipt looks the address up in the tenant pool.
+        new iam.PolicyStatement({ actions: ['cognito-idp:ListUsers'], resources: [props.tenantPool.userPoolArn] }),
+      ],
     });
     this.route('GET', '/cases', 'handlers/list-cases.ts', { authorizer: dualPoolAuthorizer, env: commonEnv, grantTable: 'read' });
     this.route('GET', '/cases/{caseId}', 'handlers/get-case.ts', { authorizer: dualPoolAuthorizer, env: commonEnv, grantTable: 'read' });
@@ -138,12 +193,30 @@ export class ApiConstruct extends Construct {
       grantTable: 'read',
       grantBucket: 'read',
     });
-    this.route('GET', '/cases/{caseId}/evidence-pack', 'handlers/export-evidence-pack.ts', {
+    // HL-008: builds the ZIP (PDF, photos, ledger, anchors, offline verifier),
+    // writes it under evidence-packs/ in the upload bucket and returns a
+    // short-lived download link (a pack can exceed API Gateway's 6 MB limit).
+    const exportPackFn = this.route('GET', '/cases/{caseId}/evidence-pack', 'handlers/export-evidence-pack.ts', {
       authorizer: dualPoolAuthorizer,
-      env: commonEnv,
+      env: { ...commonEnv, ANCHOR_BUCKET: props.anchorBucket.bucketName },
       grantTable: 'readwrite', // reads the case + full event log, then writes the audit-trail evidence_pack_exported event
       grantBucket: 'read',
+      // Up to 10 photos of up to 10 MB each are held in memory with the ZIP
+      // (about 200 MB at the worst case), so 1024 MB (default 256). 28 s
+      // (default 10) stays under API Gateway's 30 s cap.
+      timeout: cdk.Duration.seconds(28),
+      memorySize: 1024,
     });
+    this.uploadBucket.grantPut(exportPackFn, 'evidence-packs/*');
+    // Read-only on the anchor bucket: never Put or Delete (the anchors are the outside record).
+    exportPackFn.addToRolePolicy(new iam.PolicyStatement({ actions: ['s3:GetObject'], resources: [props.anchorBucket.arnForObjects('anchors/*')] }));
+    exportPackFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['s3:ListBucket'],
+        resources: [props.anchorBucket.bucketArn],
+        conditions: { StringLike: { 's3:prefix': ['anchors/*'] } },
+      }),
+    );
 
     // --- attachments (FR-06) ---
     this.route('POST', '/cases/{caseId}/attachments/presign', 'handlers/presign-attachment.ts', {

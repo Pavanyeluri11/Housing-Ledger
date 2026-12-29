@@ -6,13 +6,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import QRCode from 'qrcode';
 import { useNavigate } from 'react-router-dom';
-import { signUp, confirmSignUp, signIn, submitMfaCode, startTotpSetup, completeTotpSetup } from '../lib/auth';
+import { signUp, confirmSignUp, signIn, submitMfaCode, startTotpSetup, completeTotpSetup, completeNewPassword, type SignInResult } from '../lib/auth';
 import { api } from '../lib/api';
 import { Field, ErrorSummary } from '../components/Field';
 import { IconLock } from '../components/Icons';
 import type { CognitoUser } from 'amazon-cognito-identity-js';
 
-type Step = 'signup' | 'confirm-email' | 'mfa-setup' | 'mfa-code' | 'create-org' | 'signin' | 'done';
+type Step = 'signup' | 'confirm-email' | 'new-password' | 'mfa-setup' | 'mfa-code' | 'create-org' | 'signin' | 'done';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ORG_KEY = 'hl_landlord_org_id';
@@ -84,8 +84,18 @@ export function LandlordStartPage() {
   }
 
   async function handleSignInResult(next: 'create-org' | 'dashboard'): Promise<void> {
-    const result = await signIn('landlord', email.trim(), password);
     setAfterMfa(next);
+    await continueSignIn(await signIn('landlord', email.trim(), password), next);
+  }
+
+  async function continueSignIn(result: SignInResult, next: 'create-org' | 'dashboard'): Promise<void> {
+    if (result.newPasswordRequired) {
+      // HL-007: an invited colleague's first sign-in with the temporary password.
+      setPendingUser(result.cognitoUser);
+      setPassword('');
+      go('new-password');
+      return;
+    }
     if (!result.mfaRequired) {
       if (next === 'create-org') go('create-org');
       else goToDashboard(localStorage.getItem(ORG_KEY) ?? undefined);
@@ -156,6 +166,19 @@ export function LandlordStartPage() {
     }, 'That code did not work. Codes change every 30 seconds, so try the newest one.');
   }
 
+  function submitNewPassword(e: FormEvent): void {
+    e.preventDefault();
+    if (password.length < 12 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
+      setErrors({ password: 'Use at least 12 characters, with a capital letter, a small letter and a number' });
+      return;
+    }
+    setErrors({});
+    if (!pendingUser) return;
+    void run(async () => {
+      await continueSignIn(await completeNewPassword(pendingUser, password), 'dashboard');
+    }, 'We could not set your new password.');
+  }
+
   function submitSignIn(e: FormEvent): void {
     e.preventDefault();
     const next: Record<string, string> = {};
@@ -203,6 +226,43 @@ export function LandlordStartPage() {
       )}
     </Field>
   );
+
+  if (step === 'new-password') {
+    return (
+      <main className="page page--narrow auth-page">
+        <form className="stack-6" onSubmit={submitNewPassword} noValidate>
+          <div className="stack-3">
+            <p className="eyebrow">You've been invited</p>
+            <h1 className="t-h1">Choose your own password</h1>
+            <p className="t-body" style={{ color: 'var(--ink-2)' }}>
+              You signed in with the temporary password from your invite email. Choose a new one. Next you'll add HousingLedger to an
+              authenticator app.
+            </p>
+          </div>
+          {formError && <ErrorSummary title="There is a problem">{formError}</ErrorSummary>}
+          <Field label="New password" hint="At least 12 characters, with a capital letter and a number." error={errors['password']}>
+            {({ id, describedBy, invalid }) => (
+              <input
+                id={id}
+                type="password"
+                className="input"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                autoComplete="new-password"
+              />
+            )}
+          </Field>
+          <div className="btn-row">
+            <button type="submit" className="btn btn--primary" aria-busy={busy}>
+              {busy ? 'Please wait…' : 'Set password'}
+            </button>
+          </div>
+        </form>
+      </main>
+    );
+  }
 
   if (step === 'signup' || step === 'signin') {
     const isSignIn = step === 'signin';

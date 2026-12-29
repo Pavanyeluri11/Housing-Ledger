@@ -5,13 +5,14 @@
  * trail, not just a side record).
  */
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
-import { requireAuthContext, UnauthenticatedError, ForbiddenError } from '../auth/context.js';
+import { requireAuthContext, UnauthenticatedError, ForbiddenError, ReadOnlyRoleError } from '../auth/context.js';
 import { findCaseForCaller } from './get-case.js';
 import { confirmAttachmentUpload, AttachmentTooLargeError, AttachmentUploadMissingError } from '../db/attachment-store.js';
 import { appendCaseEvent } from '../db/case-store.js';
 import { getMembership } from '../db/org-store.js';
+import { actorRoleFor, requireCaseWrite } from '../auth/roles.js';
 import { loadHolidaySet } from '../clock/holiday-source.js';
-import { badRequest, created, notFound, serverError, unauthenticated } from '../http/responses.js';
+import { badRequest, created, notFound, serverError, unauthenticated, readOnly } from '../http/responses.js';
 import type { ActorRole } from '../domain/types.js';
 
 interface ConfirmBody {
@@ -33,15 +34,12 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
       return badRequest('attachmentId, s3Key and mimeType are required');
     }
 
+    // HL-007: checked before anything is written; a viewer gets 403.
+    const role = await requireCaseWrite(getMembership, auth.userId, caseRecord.org_id);
     const attachment = await confirmAttachmentUpload(caseId, body.attachmentId, body.s3Key, body.mimeType, auth.userId);
 
-    let actorRole: ActorRole = 'tenant';
-    if (caseRecord.org_id) {
-      const membership = await getMembership(auth.userId, caseRecord.org_id);
-      if (membership?.role === 'admin') actorRole = 'landlord_admin';
-      else if (membership?.role === 'staff') actorRole = 'landlord_staff';
-      // else stays 'tenant' (the reporting tenant on a linked case)
-    }
+    // No org role = the reporting tenant (linked case) or the owning tenant (unlinked).
+    const actorRole: ActorRole = role ? actorRoleFor(role) : 'tenant';
 
     await appendCaseEvent({
       caseId,
@@ -58,6 +56,7 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
     return created({ attachmentId: attachment.attachment_id, sha256: attachment.sha256, size: attachment.size });
   } catch (err) {
     if (err instanceof UnauthenticatedError) return unauthenticated(err.message);
+    if (err instanceof ReadOnlyRoleError) return readOnly();
     if (err instanceof ForbiddenError) return notFound('case not found');
     if (err instanceof AttachmentTooLargeError) return badRequest(err.message);
     if (err instanceof AttachmentUploadMissingError) return badRequest(err.message);

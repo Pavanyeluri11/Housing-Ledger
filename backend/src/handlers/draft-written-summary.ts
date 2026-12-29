@@ -12,24 +12,17 @@
  */
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { createHash } from 'node:crypto';
-import { requireAuthContext, requireMembership, UnauthenticatedError, ForbiddenError } from '../auth/context.js';
-import { getMembership } from '../db/org-store.js';
+import { requireAuthContext, requireMembership, UnauthenticatedError, ForbiddenError, ReadOnlyRoleError } from '../auth/context.js';
+import { getMembership, getOrganisation } from '../db/org-store.js';
+import { openInvestigation } from '../domain/written-summary-rules.js';
+import { londonLongDate } from '../notifications/written-summary-template.js';
 import { findCaseForCaller } from './get-case.js';
+import { actorRoleFor } from '../auth/roles.js';
 import { appendCaseEvent, loadAllEvents } from '../db/case-store.js';
 import { loadHolidaySet } from '../clock/holiday-source.js';
 import { draftWrittenSummary, MAX_NOTES_CHARS } from '../ai/written-summary.js';
-import { badRequest, conflict, notFound, ok, serverError, unauthenticated } from '../http/responses.js';
-import type { HazardType } from '../domain/types.js';
-
-const HAZARD_LABELS: Record<HazardType, string> = {
-  damp_mould: 'Damp and mould',
-  gas_smell: 'Gas smell',
-  electrical_danger: 'Electrical danger',
-  no_heating_hot_water: 'No heating or hot water',
-  water_leak: 'Water leak',
-  structural_danger: 'Structural danger',
-  other_emergency: 'Other emergency',
-};
+import { badRequest, conflict, notFound, ok, serverError, unauthenticated, readOnly } from '../http/responses.js';
+import { caseHazardLabel, caseRefOf, openingEventOf } from '../domain/types.js';
 
 const CLASSIFICATION_LABELS: Record<string, string> = {
   emergency: 'Emergency hazard',
@@ -52,30 +45,36 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
     if (!caseRecord || !caseRecord.org_id) return notFound('case not found');
     const role = await requireMembership(getMembership, auth, caseRecord.org_id, ['admin', 'staff']);
 
-    if (caseRecord.state !== 'investigated') {
-      return conflict(`a written summary can only be drafted once the investigation is logged (case is "${caseRecord.state}")`);
-    }
 
     const body = JSON.parse(event.body ?? '{}') as { staffNotes?: unknown };
     const staffNotes = typeof body.staffNotes === 'string' ? body.staffNotes.slice(0, MAX_NOTES_CHARS) : undefined;
 
     const events = await loadAllEvents(caseId);
+    // HL-005: one summary per investigation; draft for the one still without one.
+    const investigation = openInvestigation(events);
+    if (!investigation) {
+      return conflict('there is no logged investigation still waiting for a written summary');
+    }
     const drafts = events.filter((e) => e.event_type === 'ai_summary_drafted' || (e.event_type === 'ai_skipped' && e.payload['feature'] === 'written_summary'));
     if (drafts.length >= MAX_DRAFTS_PER_CASE) return conflict(`the draft limit of ${MAX_DRAFTS_PER_CASE} per case has been reached; write the summary directly`);
 
-    const investigationNotes = events
-      .filter((e) => e.event_type === 'investigation_logged')
-      .map((e) => e.payload['findings'] ?? e.payload['note'])
+    // The finding for THIS investigation only, in staff's words.
+    const investigationNotes = [investigation.payload['findings'] ?? investigation.payload['note']]
       .filter((n): n is string => typeof n === 'string' && n.trim() !== '')
       .join('\n\n');
     if (!investigationNotes.trim() && !staffNotes?.trim()) {
       return badRequest('add investigation findings first: the draft is written only from staff notes');
     }
 
+    const org = await getOrganisation(caseRecord.org_id);
+    const opening = openingEventOf(events);
+    const awareness = typeof opening?.payload['awarenessAt'] === 'string' ? (opening.payload['awarenessAt'] as string) : (opening?.at ?? caseRecord.awareness_at);
     const outcome = await draftWrittenSummary({
-      caseRef: `HL-${caseId.slice(0, 8).toUpperCase()}`,
-      hazardLabel: HAZARD_LABELS[caseRecord.hazard_type] ?? caseRecord.hazard_type,
-      reportedOn: DATE_FMT.format(new Date(caseRecord.awareness_at)),
+      caseRef: caseRefOf(caseId),
+      hazardLabel: caseHazardLabel(caseRecord.hazard_type, caseRecord.hazard_category),
+      reportedOn: DATE_FMT.format(new Date(awareness)),
+      ...(org?.name ? { orgName: org.name } : {}),
+      letterDate: londonLongDate(new Date().toISOString()),
       ...(caseRecord.classification ? { classification: CLASSIFICATION_LABELS[caseRecord.classification] ?? caseRecord.classification } : {}),
       investigationNotes,
       ...(staffNotes ? { staffNotes } : {}),
@@ -88,7 +87,7 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
       orgId: caseRecord.org_id,
       ownerUserId: caseRecord.owner_user_id,
       actorId: auth.userId,
-      actorRole: role === 'admin' ? ('landlord_admin' as const) : ('landlord_staff' as const),
+      actorRole: actorRoleFor(role),
       at: new Date().toISOString(),
       holidays,
     };
@@ -101,9 +100,15 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
     const outputHash = createHash('sha256').update(JSON.stringify(outcome.result)).digest('hex');
     await appendCaseEvent({ ...common, eventType: 'ai_summary_drafted', payload: { ...provenance, outputHash } });
 
-    return ok({ status: 'ready', draft: { subject: outcome.result.subject, body: outcome.result.body, outputHash }, label: 'AI draft — edit before sending' });
+    return ok({
+      status: 'ready',
+      draft: { subject: outcome.result.subject, body: outcome.result.body, sections: outcome.result.sections, outputHash },
+      investigationSeq: investigation.seq,
+      label: 'AI draft — edit before sending',
+    });
   } catch (err) {
     if (err instanceof UnauthenticatedError) return unauthenticated(err.message);
+    if (err instanceof ReadOnlyRoleError) return readOnly();
     if (err instanceof ForbiddenError) return notFound('case not found');
     if (err instanceof SyntaxError) return badRequest('request body is not valid JSON');
     return serverError(err);

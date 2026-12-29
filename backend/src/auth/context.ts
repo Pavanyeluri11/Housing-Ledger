@@ -24,6 +24,10 @@ import type { MembershipRole } from '../db/records.js';
 
 export class UnauthenticatedError extends Error {}
 export class ForbiddenError extends Error {}
+/** HL-007: the caller IS an active member of the org, but their role may not do this. */
+export class RoleNotAllowedError extends ForbiddenError {}
+/** HL-007: the caller's role is `viewer` (read-only) and the action writes. Handlers answer 403. */
+export class ReadOnlyRoleError extends RoleNotAllowedError {}
 
 export interface AuthContext {
   readonly userId: string; // Cognito sub
@@ -104,7 +108,10 @@ export async function requireMembership(
     throw new ForbiddenError(`user ${auth.userId} has no active membership of org ${orgId}`);
   }
   if (!allowedRoles.includes(membership.role)) {
-    throw new ForbiddenError(`role ${membership.role} is not permitted; requires one of ${allowedRoles.join(', ')}`);
+    if (membership.role === 'viewer') {
+      throw new ReadOnlyRoleError(`role viewer is read-only; requires one of ${allowedRoles.join(', ')}`);
+    }
+    throw new RoleNotAllowedError(`role ${membership.role} is not permitted; requires one of ${allowedRoles.join(', ')}`);
   }
   return membership.role;
 }

@@ -35,7 +35,10 @@ const handlers = {
   createOrg: await import('../backend/src/handlers/create-org.js'),
   addProperty: await import('../backend/src/handlers/add-property.js'),
   createInvite: await import('../backend/src/handlers/create-invite.js'),
+  listProperties: await import('../backend/src/handlers/list-properties.js'),
+  revokeInvite: await import('../backend/src/handlers/revoke-invite.js'),
   redeemInvite: await import('../backend/src/handlers/redeem-invite.js'),
+  staffOpenCase: await import('../backend/src/handlers/staff-open-case.js'),
   submitReport: await import('../backend/src/handlers/submit-report.js'),
   listCases: await import('../backend/src/handlers/list-cases.js'),
   getCase: await import('../backend/src/handlers/get-case.js'),
@@ -48,6 +51,11 @@ const handlers = {
   aiPhotoCheck: await import('../backend/src/handlers/ai-photo-check.js'),
   aiReportSummary: await import('../backend/src/handlers/ai-report-summary.js'),
   draftWrittenSummary: await import('../backend/src/handlers/draft-written-summary.js'),
+  createStaffInvite: await import('../backend/src/handlers/create-staff-invite.js'),
+  listStaff: await import('../backend/src/handlers/list-staff.js'),
+  setStaffRole: await import('../backend/src/handlers/set-staff-role.js'),
+  listMyOrgs: await import('../backend/src/handlers/list-my-orgs.js'),
+  assignCaseOwner: await import('../backend/src/handlers/assign-case-owner.js'),
 };
 
 interface Route {
@@ -74,6 +82,15 @@ const routes: Route[] = [
   route('POST', '/orgs', handlers.createOrg.handler),
   route('POST', '/orgs/{orgId}/properties', handlers.addProperty.handler),
   route('POST', '/orgs/{orgId}/properties/{propertyId}/invites', handlers.createInvite.handler),
+  route('GET', '/orgs/{orgId}/properties', handlers.listProperties.handler),
+  route('POST', '/orgs/{orgId}/properties/{propertyId}/invites/{inviteId}/revoke', handlers.revokeInvite.handler),
+  route('POST', '/orgs/{orgId}/cases', handlers.staffOpenCase.handler),
+  // HL-007. Staff invites need a real Cognito pool, so locally they fail with 500 (no LANDLORD_POOL_ID).
+  route('POST', '/orgs/{orgId}/staff-invites', handlers.createStaffInvite.handler),
+  route('GET', '/orgs/{orgId}/staff', handlers.listStaff.handler),
+  route('POST', '/orgs/{orgId}/staff/{userId}/role', handlers.setStaffRole.handler),
+  route('GET', '/me/orgs', handlers.listMyOrgs.handler),
+  route('POST', '/cases/{caseId}/owner', handlers.assignCaseOwner.handler),
   route('POST', '/invites/redeem', handlers.redeemInvite.handler),
   route('POST', '/cases', handlers.submitReport.handler),
   route('GET', '/cases', handlers.listCases.handler),

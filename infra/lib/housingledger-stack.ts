@@ -1,4 +1,5 @@
 import * as cdk from 'aws-cdk-lib';
+import * as ses from 'aws-cdk-lib/aws-ses';
 import { Construct } from 'constructs';
 import { AuthConstruct } from './auth-construct';
 import { DataConstruct } from './data-construct';
@@ -25,12 +26,22 @@ export class HousingLedgerStack extends cdk.Stack {
     // the resources they monitor).
     new CostGuardrailsConstruct(this, 'CostGuardrails', { alertEmail: props.budgetAlertEmail });
 
+    // HL-016: the SES sender identity. Creating it makes AWS email the
+    // address a one-time verification link; nothing sends until the owner
+    // clicks it. While the account is in the SES sandbox, every RECIPIENT
+    // must be verified too (README "Email (SES)").
+    new ses.EmailIdentity(this, 'SesSenderIdentity', { identity: ses.Identity.email(props.sesFromAddress) });
+
     const auth = new AuthConstruct(this, 'Auth');
     const data = new DataConstruct(this, 'Data', { stage: props.stage });
 
+    const frontend = new FrontendConstruct(this, 'Frontend', { stage: props.stage });
+
     new ApiConstruct(this, 'Api', {
+      siteUrl: `https://${frontend.distribution.distributionDomainName}`,
       table: data.table,
       uploadBucket: data.uploadBucket,
+      anchorBucket: data.anchorBucket,
       tenantPool: auth.tenantPool,
       tenantPoolClient: auth.tenantPoolClient,
       landlordPool: auth.landlordPool,
@@ -41,10 +52,10 @@ export class HousingLedgerStack extends cdk.Stack {
     new SchedulingConstruct(this, 'Scheduling', {
       table: data.table,
       sesFromAddress: props.sesFromAddress,
+      landlordPool: auth.landlordPool,
       pilotOrgIds: props.pilotOrgIds ?? [],
+      anchorBucket: data.anchorBucket,
     });
-
-    new FrontendConstruct(this, 'Frontend', { stage: props.stage });
 
     new cdk.CfnOutput(this, 'TenantUserPoolId', { value: auth.tenantPool.userPoolId });
     new cdk.CfnOutput(this, 'TenantUserPoolClientId', { value: auth.tenantPoolClient.userPoolClientId });

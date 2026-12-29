@@ -5,6 +5,7 @@
  * unchecked, checking, intact, broken. The result is wrapped in
  * role="status" so the outcome is announced once.
  */
+import type { ReactNode } from 'react';
 import type { VerifyResult } from '../lib/types';
 import { IconShield } from './Icons';
 
@@ -32,7 +33,7 @@ export function VerifyPanel({
   entryCount,
   chainHead,
   onCheck,
-  evidenceHref,
+  evidencePack,
   audience,
 }: {
   state: VerifyState;
@@ -41,7 +42,8 @@ export function VerifyPanel({
   entryCount: number;
   chainHead: string | undefined;
   onCheck: () => void;
-  evidenceHref: string;
+  /** HL-008: the evidence-pack download button (it needs the sign-in token, so it isn't a plain link). */
+  evidencePack: ReactNode;
   audience: 'tenant' | 'staff';
 }) {
   if (state === 'checking') {
@@ -92,9 +94,7 @@ export function VerifyPanel({
           {audience === 'staff' && !result.chain.valid && <p className="verify__meta">{result.chain.reason}</p>}
           {checkedAt && <p className="verify__meta">Checked {TIME_FMT.format(checkedAt)}</p>}
           <div className="verify__actions">
-            <a className="btn btn--secondary" href={evidenceHref} target="_blank" rel="noreferrer">
-              Download evidence pack
-            </a>
+            {evidencePack}
           </div>
         </div>
       </div>

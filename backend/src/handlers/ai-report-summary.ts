@@ -15,7 +15,7 @@ import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructured
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { createHash } from 'node:crypto';
-import { requireAuthContext, requireMembership, UnauthenticatedError, ForbiddenError } from '../auth/context.js';
+import { requireAuthContext, requireMembership, UnauthenticatedError, ForbiddenError, ReadOnlyRoleError } from '../auth/context.js';
 import { getMembership } from '../db/org-store.js';
 import { findCaseForCaller } from './get-case.js';
 import { appendCaseEvent, loadAllEvents } from '../db/case-store.js';
@@ -26,7 +26,7 @@ import { s3Client, UPLOAD_BUCKET } from '../db/s3-client.js';
 import { loadHolidaySet } from '../clock/holiday-source.js';
 import { AI_MAX_IMAGE_BYTES, AI_SUPPORTED_IMAGE_TYPES } from '../ai/bedrock.js';
 import { generateReportSummary, MAX_SUMMARY_PHOTOS, REPORT_SUMMARY_LABEL, type ReportAnswers, type SummaryPhoto } from '../ai/report-summary.js';
-import { badRequest, notFound, ok, serverError, unauthenticated } from '../http/responses.js';
+import { badRequest, notFound, ok, serverError, unauthenticated, readOnly } from '../http/responses.js';
 
 export const MAX_ATTEMPTS = 3;
 
@@ -134,6 +134,7 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
     return respond({ status: 'ready', result: view(stored) });
   } catch (err) {
     if (err instanceof UnauthenticatedError) return unauthenticated(err.message);
+    if (err instanceof ReadOnlyRoleError) return readOnly();
     if (err instanceof ForbiddenError) return notFound('case not found');
     return serverError(err);
   }

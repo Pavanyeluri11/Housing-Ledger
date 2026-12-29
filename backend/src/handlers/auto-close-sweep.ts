@@ -17,20 +17,18 @@ import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { ddb, TABLE_NAME } from '../db/client.js';
 import { caseGsi1PkOpenByOrg } from '../db/keys.js';
 import { loadAllEvents, appendCaseEvent } from '../db/case-store.js';
+import { orgIdsForSweep } from '../db/org-store.js';
 import { loadHolidaySet } from '../clock/holiday-source.js';
 import { addWorkingDaysSkippingHolidays } from '../clock/bank-holidays.js';
 import { toLondonDate } from '../clock/london-time.js';
 import type { CaseRecord } from '../db/records.js';
 
-// All orgs with at least one open case are discoverable via the sparse
-// GSI1 "open by org" index already built for the dashboard — a full org
-// list isn't separately maintained for this MVP's pilot scale (5 orgs),
-// so this sweep is parameterised by an explicit org id list passed in by
-// the CDK-scheduled event payload (configured per-deploy for the pilot's
-// known small org set, rather than needing a table-wide org enumeration
-// mechanism this early).
+// Every org is processed: `orgIdsForSweep` lists all orgs from the sparse
+// GSI2 `ORGLIST` index and adds any `orgIds` still passed in the
+// EventBridge input (the old `pilotOrgIds` list), de-duplicated
+// (DECISIONS.md D20).
 export interface AutoCloseSweepInput {
-  readonly orgIds: readonly string[];
+  readonly orgIds?: readonly string[];
 }
 
 export async function handler(input: AutoCloseSweepInput): Promise<{ closedCount: number }> {
@@ -38,7 +36,10 @@ export async function handler(input: AutoCloseSweepInput): Promise<{ closedCount
   const now = new Date();
   let closedCount = 0;
 
-  for (const orgId of input.orgIds) {
+  const orgIds = await orgIdsForSweep('auto-close-sweep', input?.orgIds);
+  console.log(JSON.stringify({ msg: 'auto-close sweep', orgCount: orgIds.length }));
+
+  for (const orgId of orgIds) {
     const result = await ddb.send(
       new QueryCommand({
         TableName: TABLE_NAME,
@@ -51,7 +52,7 @@ export async function handler(input: AutoCloseSweepInput): Promise<{ closedCount
 
     for (const caseRecord of openCases) {
       const events = await loadAllEvents(caseRecord.case_id);
-      const resolvedEvent = [...events].reverse().find((e) => e.event_type === 'made_safe' || e.event_type === 'further_works_done');
+      const resolvedEvent = [...events].reverse().find((e) => e.event_type === 'made_safe' || e.event_type === 'further_works_done' || e.event_type === 'spw_completed');
       // "resolved" is reached via further_works_done (PRD table); fall back
       // to the most recent event's timestamp if that specific one is somehow
       // absent, rather than skip the case silently.

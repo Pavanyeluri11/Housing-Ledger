@@ -23,11 +23,14 @@ covers how to work, and the traps already hit.
 
 | Path | What's there |
 |---|---|
-| `backend/src/handlers/` | One Lambda per API route, plus two scheduled jobs |
+| `backend/src/handlers/` | One Lambda per API route, plus three scheduled jobs (deadline warnings, auto-close sweep, daily anchor sweep) |
 | `backend/src/ai/` | Bedrock calls (`bedrock.ts`), guardrails, the 3 AI features |
 | `backend/src/db/` | DynamoDB single-table access. `keys.ts` is the **only** place keys are built |
 | `backend/src/state-machine/` | Allowed case state transitions |
 | `backend/src/ledger/` | The hash chain (RFC 8785 + SHA-256). Don't change the hashing; it would break verification of existing records |
+| `backend/src/evidence-pack/` | HL-008: the evidence pack ZIP (`build-pack.ts`), PDF (`pdf.ts`), duty table (`duty-table.ts`) and anchor selection (`anchors.ts`). Pure; the handler loads the data |
+| `verifier/` | HL-008: the offline verifier shipped in every pack. `verifier-core.mjs` (no imports, no network) is also what the backend tests run |
+| `backend/src/anchoring/` | HL-009: the Merkle root (`merkle.ts`) and the anchor document shape (`anchor.ts`) the daily anchor sweep writes outside DynamoDB |
 | `backend/test/` | Vitest tests. AWS is mocked, so no account is needed |
 | `infra/lib/` | CDK constructs. `api-construct.ts` defines routes and IAM |
 | `infra/lib/bedrock-model.ts` | Picks the Bedrock model profile from the deploy region |
@@ -43,13 +46,22 @@ covers how to work, and the traps already hit.
 1. Write the handler in `backend/src/handlers/<name>.ts`. Copy the shape of an existing one (`add-case-event.ts` is a good model): call `requireAuthContext` first, find the case with `findCaseForCaller`, return through the helpers in `http/responses.ts`.
 2. **Ledger writes go through `appendCaseEvent()` only** (in `db/case-store.ts`). It enforces the state machine and the hash chain. Never `PutItem` an event directly.
 3. A new event type must be added to `CaseEventType` in `backend/src/domain/types.ts`. If it moves the case to a new state, also add it to `TRANSITIONS` in `state-machine/case-state-machine.ts`. Add tenant/staff wording for it in `frontend/src/components/Timeline.tsx`.
-4. New kinds of stored data get key helpers in `db/keys.ts`. Pick a sort-key prefix that doesn't clash with the `EVENT#`, `ATTACHMENT#` or `DEADLINE#` queries.
-5. Register the route in `infra/lib/api-construct.ts` with `this.route(...)`:
+4. **Never use `UpdateCommand` or `DeleteCommand`** (or `UpdateItem`/`DeleteItem`) anywhere in `backend/src`. IAM denies both on the table for every app role, so they pass the mocked tests and then fail in AWS with `AccessDenied`. To change an item, read it and write the whole item back with `PutCommand`, adding a `ConditionExpression` if two requests could race (see `redeemInvite` in `db/invite-store.ts`). To "remove" one, overwrite it with a status such as `superseded` and filter it out when reading.
+   - Corrections are new events, never edits: e.g. `reclassified` (HL-015) supersedes `classified`. Code that needs "the classification now" must use the latest of the two (`currentClassification` in `state-machine/reclassify.ts`), not the first `classified` event.
+5. New kinds of stored data get key helpers in `db/keys.ts`. Pick a sort-key prefix that doesn't clash with the `EVENT#`, `ATTACHMENT#` or `DEADLINE#` queries.
+6. Register the route in `infra/lib/api-construct.ts` with `this.route(...)`:
    - `authorizer`: `tenantAuthorizer`, `landlordAuthorizer`, or `dualPoolAuthorizer` for either.
    - `grantTable`: use `'readwrite'` for anything that calls `appendCaseEvent`, because it reads before it writes. A real deploy has failed on this before; the mocked tests don't catch it.
    - Update and delete permissions on the table are denied on purpose. Don't add them.
-6. Add the same route to `local/server.ts` so local testing keeps working.
-7. Write tests in `backend/test/`.
+7. Add the same route to `local/server.ts` so local testing keeps working.
+8. Write tests in `backend/test/`.
+
+### Changing the compliance rules
+
+- Rule sets are data in `backend/src/clock/rule-sets/`. A new legal phase is a **new** rule-set file with a new `version`; never edit a published rule set, because old cases are recomputed with the rule set they were opened under.
+- Register a new set in `clock/select-rule-set.ts`. `selectRuleSet` picks by awareness time; `ruleSetByVersion` is what every recompute uses (via the `rule_set_version` in the `submitted` event).
+- Every statutory rule needs `source_url` and `source_section`. A test fails if one is missing. Product targets set `isProductTarget: true` and must never be called a "legal deadline".
+- Hazards: new cases store `hazard_category`; old cases keep `hazard_type`, mapped by `LEGACY_HAZARD_TO_CATEGORY` in `domain/types.ts`. Adding a category is a code change only, with no table or key change.
 
 ### A new AI feature
 
@@ -59,6 +71,57 @@ covers how to work, and the traps already hit.
 - Record `modelId`, `promptVersion` and `inputHash` in the ledger event.
 - In infra, pass `env: aiEnv` and add the new Lambda to the `aiFns` array so it gets the Bedrock permissions.
 - Only JPEG, PNG, GIF and WebP images can go to the model (not HEIC), each at most 3.75 MB.
+
+### Opening events and awareness (HL-002)
+
+- A case opens with either `submitted` (tenant app) or `case_opened` (staff-logged). Code that needs "the opening event" (rule-set version, awareness time) must use `openingEventOf()` / `awarenessAtOf()` in `domain/types.ts`, never `events.find(e => e.event_type === 'submitted')`.
+- For `case_opened`, the clocks count from `payload.awarenessAt`, not the event's `at` (the entry time). A `Deadline` carries `startedAt`; use it rather than the start event's `at`.
+- Don't add tenant contact details or reporter names to a staff-logged report without an owner decision (DECISIONS.md D14).
+- `backend/test/fake-table.ts` is an in-memory table for end-to-end handler tests; it rejects Update/Delete like IAM does.
+
+### Written summaries (HL-005)
+
+- The template is `backend/src/notifications/written-summary-template.ts`. It has **no imports**, because the frontend imports it for the live preview; keep it that way (hashing is in `written-summary-hash.ts`). Any wording change needs a new `WRITTEN_SUMMARY_TEMPLATE_VERSION`.
+- The server renders the letter; never accept letter text from the client for `summary_sent`.
+- New Phase 2 cases use rule set `awaab-phase2-2026-11-30-r2` (per-investigation summary, `works_completed_notice`). Cases opened earlier keep `awaab-phase2-2026-11-30`; don't edit it.
+- A clock counts a summary when it was given (`effectiveAtOf()` in `domain/types.ts`), not when it was logged.
+
+### Email notifications (HL-016)
+
+- Send through `services/report-notifications.ts`: `trySend()` never throws and caps each send at 4 s; `recordEmailOutcome()` writes `email_delivered` (with `ses_message_id`) or `email_failed` (with the error name). **Email must never block or fail the action that triggered it.**
+- Don't write email addresses into the ledger (it can't be corrected or erased); record the recipient's role (`repairs_inbox`, `tenant`, `staff`).
+- A Lambda that sends email needs `SES_FROM_ADDRESS` in its env and `sesSendStatement(...)` in `extraStatements`.
+- The SES sender identity is a CDK `aws_ses.EmailIdentity` in `housingledger-stack.ts`. **Never verify identities or request SES production access with the AWS CLI**; those are the owner's steps (README "Email (SES) and the sandbox"). While the account is in the SES sandbox, every recipient must be verified too, so `email_failed` with `MessageRejected` is expected for unverified addresses.
+
+### Staff roles and case ownership (HL-007)
+
+- Roles are `admin`, `staff`, `viewer` (read-only), plus `tenant`. **Check roles only through `backend/src/auth/roles.ts`** (`READ_ROLES`, `WRITE_ROLES`, `ADMIN_ROLES`, `requireCaseWrite`, `actorRoleFor`) or `requireMembership`. `requireMembership` throws `ReadOnlyRoleError` for a viewer on a route that doesn't list `viewer`; every handler maps it to `readOnly()` (403) **before** its `ForbiddenError` mapping.
+- A new write route must deny viewers and be added to the viewer table in `backend/test/staff-roles.test.ts`; a test fails if an infra `POST` route has no viewer-403 case.
+- Old memberships with no recognised role read as `staff` (`normaliseRole`, DECISIONS D16). Don't run a migration.
+- Case owner = `assignee_user_id` on the case (not `owner_user_id`, which is the tenant of an unlinked case), cached by `appendCaseEvent` from `case_owner_assigned`.
+- Staff invites go through Cognito `AdminCreateUser` (its own email). Never store the invited email.
+
+### Daily hash anchoring (HL-009)
+
+- The daily anchor sweep (`backend/src/handlers/daily-anchor-sweep.ts`, scheduled in `infra/lib/scheduling-construct.ts`) only **reads** case hashes (`loadCaseChainTailHash` / `listCaseIdsForOrg` in `db/case-store.ts`) and writes to the separate anchor bucket. It never writes a ledger event; `appendCaseEvent()` stays the only ledger writer.
+- The anchor's shape is a stable contract for HL-008's offline verifier — don't change the fields in `backend/src/anchoring/anchor.ts`'s `AnchorDocument` without checking whether HL-008 depends on them. The leaf order (`cases` sorted by `caseId`) must stay fixed, or past anchors' Merkle roots become unreproducible.
+- `rfc3161` is always `null` for now (no vendor chosen, DECISIONS D17). Adding a real token later is a one-line fill-in in `buildAnchorDocument`, not a new field.
+- Both daily sweeps (auto-close and anchor) find every org themselves: `orgIdsForSweep()` in `db/org-store.ts` merges `listAllOrgIds()` (a paginated Query on GSI2, `GSI2PK = 'ORGLIST'`, `GSI2SK = 'ORG#<orgId>'`, written on the org META record by `createOrganisation`) with any `orgIds` still in the EventBridge input. New orgs need no config change and no redeploy (DECISIONS D20). `pilotOrgIds` is now optional and only adds extra ids. Never use a table Scan in app code for this.
+- **Orgs created before D20** have no `ORGLIST` entry. Run the one-off backfill (idempotent; dry run first, and only with the owner's go-ahead, since it writes to the live table):
+  ```bash
+  export AWS_PROFILE=housingledger AWS_REGION=ap-southeast-2   # table name is fixed in infra/lib/data-construct.ts
+  npx tsx scripts/backfill-org-index.ts --table housingledger --dry-run   # prints what it would add
+  npx tsx scripts/backfill-org-index.ts --table housingledger             # writes; re-running changes nothing
+  ```
+  It Scans for `SK = ORG#META` (fine for a one-off script, never in app code), then read-then-`PutCommand`s each record with the two GSI2 attributes added and `ConditionExpression: attribute_exists(PK) AND attribute_not_exists(GSI2PK)`.
+
+### Evidence pack and offline verifier (HL-008)
+
+- The pack builder is pure (`backend/src/evidence-pack/`); the handler only loads data. The duty table must come from `computeDeadlines` (via `buildDutyTable`), never a second calculation.
+- `verifier/verifier-core.mjs` must stay import-free and network-free (no `fetch`, no CDN). It re-implements JCS, the hash chain and the Merkle root; if any of those change in the backend, change it here too, or old packs stop verifying.
+- After editing anything in `verifier/`, run `node verifier/build.mjs`. It rewrites `verifier/verify.html` and `backend/src/evidence-pack/verifier-html.generated.ts` (bundled into the Lambda). A test fails if they're stale.
+- The export Lambda has 1024 MB and 28 s, writes only to `evidence-packs/*` in the upload bucket, and only reads the anchor bucket (`anchors/*`).
+- Packs are downloaded through a presigned link because a pack can exceed API Gateway's 6 MB limit; the frontend uses `EvidencePackButton`, never a plain link (the route needs the sign-in token).
 
 ### Frontend
 
@@ -128,8 +191,12 @@ For an **existing stack**, get the budget alert email from what's already deploy
 
 ```bash
 EMAIL=$(aws sns list-subscriptions \
-  --query "Subscriptions[?contains(TopicArn,'housingledger-budget-alerts')].Endpoint|[0]" --output text)
+  --query "Subscriptions[?contains(TopicArn,'housingledger-budget-alerts')].Endpoint|[0]" --output json \
+  | python3 -I -c "import json,sys;print(json.load(sys.stdin) or '')")
+case "$EMAIL" in *[[:space:]]*|None*|"") echo "email lookup failed: stop";; *@*) echo "email ok";; esac
 ```
+
+Use `--output json` as above. With `--output text`, this query has returned `None` plus a newline plus the email, and that value deletes the live subscription.
 
 For a **new account**, ask the user which email should get budget alerts.
 
@@ -156,14 +223,16 @@ grep -c "$(echo $VITE_API_BASE_URL | cut -d/ -f3)" frontend/dist/assets/index-*.
 
 ```bash
 cd infra
-CTX="-c budgetAlertEmail=$EMAIL -c region=$CDK_DEFAULT_REGION -c allowNonUkRegion=true"
-npx cdk diff $CTX                 # show the user what will change
-npx cdk deploy $CTX --require-approval never --outputs-file cdk-outputs.json
+CTX=(-c "budgetAlertEmail=$EMAIL" -c "region=$CDK_DEFAULT_REGION" -c allowNonUkRegion=true)
+npx cdk diff "${CTX[@]}"          # show the user what will change
+npx cdk deploy "${CTX[@]}" --require-approval never --outputs-file cdk-outputs.json
 ```
 
 Read the diff before deploying. Stop and ask the user if it **deletes** (`[-]`) or **replaces** a DynamoDB table, an S3 bucket, a user pool or an SNS subscription. Replacing the `Custom::CDKBucketDeployment` is normal; that's how the site files get uploaded.
 
 Leave out `allowNonUkRegion=true` only when deploying to `eu-west-2`.
+
+`CTX` is an array because zsh (the macOS default) does not split an unquoted `$CTX` into words. A plain string is passed as one argument and trips the UK-region guard.
 
 ### Step 5: Check it works
 
@@ -204,11 +273,15 @@ Tell the user what you verified and what you couldn't. A full signed-in run-thro
 | Bedrock: `Model use case details have not been submitted` | One-time Anthropic form not submitted for this account | The user submits it in the Bedrock console |
 | Bedrock: `Your account is currently being verified` | Brand-new account | Wait up to about 2 hours |
 | `AccessDenied ... explicit deny in a service control policy` | This account type is locked to one region | Deploy only to the account's assigned region |
+| `AccessDenied` on `dynamodb:UpdateItem`/`DeleteItem`, or an invite wrongly says "used its maximum number of times" | App code used `UpdateCommand`/`DeleteCommand`, which IAM denies | Read and re-`Put` the item (section 3, step 4) |
 | `AccessDeniedException` on `dynamodb:GetItem` at runtime | Handler given `grantTable: 'write'` but it reads first | Use `'readwrite'` |
 | `Dynamic require of 'node:https' is not supported` | Lambda bundled as ESM | Keep `format: CJS` in `lambda-factory.ts` |
 | Diff shows `[-] AWS::SNS::Subscription ... destroy` | Wrong `budgetAlertEmail` | Use the email from the live stack (Step 2) |
+| Diff shows `Address: "None"` / `ses:FromAddress: "None"` | Email read with `--output text`, giving `None` plus the email | Read it with `--output json` (Step 2) |
+| CDK: `Region "…" is outside the UK` even with `allowNonUkRegion=true` | zsh passed the unquoted `$CTX` as one argument | Use the `CTX=(...)` array (Step 4) |
 | Site loads but sign-in fails / calls localhost | Frontend built without the stack's settings | Section 5, Step 3 |
 | CDK: `Region "…" is outside the UK` | The UK guard | `-c allowNonUkRegion=true` (fake data only) or deploy to `eu-west-2` |
+| Timeline shows "Email not sent", `MessageRejected` in the payload | SES sandbox: sender or recipient not verified | The owner verifies the addresses in the SES console (README "Email (SES) and the sandbox"). Don't do it from the CLI |
 | `package-lock.json` full of a non-npmjs registry URL | The machine's `~/.npmrc` points at a private mirror | Keep `registry.npmjs.org` addresses in the lockfile; don't commit another registry's URLs |
 
 ---

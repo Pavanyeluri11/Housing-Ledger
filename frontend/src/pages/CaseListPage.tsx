@@ -7,11 +7,19 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import type { CaseSummary } from '../lib/types';
-import { HAZARD_LABELS, EMERGENCY_HAZARDS } from '../lib/types';
+import { hazardLabel, isEmergencyCase } from '../lib/types';
 import { DeadlineCountdown } from '../components/DeadlineCountdown';
 import { StatusBadge } from '../components/StatusBadge';
 import { HazardIcon } from '../components/HazardIcon';
 import { IconAlert, IconClock, IconInbox, IconCheckCircle } from '../components/Icons';
+import { CHANNEL_LABELS, STAFF_CHANNELS, channelLabel } from '../lib/channel-labels';
+import { canWrite, memberName, useStaffList } from '../lib/staff';
+
+const CHANNEL_OPTIONS: ReadonlyArray<readonly [string, string]> = [
+  ['', 'All channels'],
+  ['app', CHANNEL_LABELS['app']!],
+  ...STAFF_CHANNELS.map((c) => [c, CHANNEL_LABELS[c]!] as const),
+];
 
 const DATE_FMT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/London' });
 
@@ -43,13 +51,20 @@ function dedupe(cases: CaseSummary[]): CaseSummary[] {
 export function CaseListPage({ orgId }: { orgId?: string }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
+  const [channelFilter, setChannelFilter] = useState('');
+  // HL-007: "" = all, "me" = My cases, "unassigned" = Unassigned.
+  const [ownerFilter, setOwnerFilter] = useState('');
+  const { list: staffList } = useStaffList(orgId);
+  const myRole = staffList?.you.role;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>();
   const navigate = useNavigate();
   const isStaff = Boolean(orgId);
 
   useEffect(() => {
-    const query = orgId ? `?orgId=${orgId}${statusFilter ? `&status=${statusFilter}` : ''}` : '';
+    const query = orgId
+      ? `?orgId=${orgId}${statusFilter ? `&status=${statusFilter}` : ''}${channelFilter ? `&channel=${channelFilter}` : ''}${ownerFilter ? `&owner=${ownerFilter}` : ''}`
+      : '';
     setLoading(true);
     setError(undefined);
     api
@@ -57,7 +72,7 @@ export function CaseListPage({ orgId }: { orgId?: string }) {
       .then((result) => setCases(dedupe(result.cases)))
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load cases'))
       .finally(() => setLoading(false));
-  }, [orgId, statusFilter]);
+  }, [orgId, statusFilter, channelFilter, ownerFilter]);
 
   const visible = useMemo(() => {
     // Tenants never need to see unsent drafts in their list.
@@ -86,6 +101,7 @@ export function CaseListPage({ orgId }: { orgId?: string }) {
         const d = due(c);
         return d !== undefined && d <= now;
       }).length,
+      unassignedOverdue: open.filter((c) => c.unassignedOverdue).length,
     };
   }, [cases]);
 
@@ -99,6 +115,47 @@ export function CaseListPage({ orgId }: { orgId?: string }) {
               <p className="s-meta">{loading ? 'Loading…' : `${visible.length} case${visible.length === 1 ? '' : 's'}, nearest deadline first`}</p>
             </div>
             <div className="toolbar__filters">
+              {canWrite(myRole) && (
+                <Link to={`/landlord/log-report?orgId=${orgId}`} className="btn btn--primary" style={{ alignSelf: 'flex-end' }}>
+                  Log a report
+                </Link>
+              )}
+              {canWrite(myRole) && (
+                <Link to={`/landlord/properties?orgId=${orgId}`} className="btn btn--secondary" style={{ alignSelf: 'flex-end' }}>
+                  Properties and invites
+                </Link>
+              )}
+              {myRole === 'admin' && (
+                <Link to={`/landlord/staff?orgId=${orgId}`} className="btn btn--secondary" style={{ alignSelf: 'flex-end' }}>
+                  Staff and roles
+                </Link>
+              )}
+              <div className="field">
+                <label className="field__label" htmlFor="owner-filter">
+                  Owner
+                </label>
+                <div className="field__control select-wrap" style={{ marginTop: 6 }}>
+                  <select id="owner-filter" className="select" value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)}>
+                    <option value="">All cases</option>
+                    {canWrite(myRole) && <option value="me">My cases</option>}
+                    <option value="unassigned">Unassigned</option>
+                  </select>
+                </div>
+              </div>
+              <div className="field">
+                <label className="field__label" htmlFor="channel-filter">
+                  Channel
+                </label>
+                <div className="field__control select-wrap" style={{ marginTop: 6 }}>
+                  <select id="channel-filter" className="select" value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)}>
+                    {CHANNEL_OPTIONS.map(([v, l]) => (
+                      <option key={v} value={v}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
               <div className="field">
                 <label className="field__label" htmlFor="status-filter">
                   Status
@@ -153,13 +210,27 @@ export function CaseListPage({ orgId }: { orgId?: string }) {
             </ul>
           )}
 
+          {myRole === 'viewer' && (
+            <p className="s-meta" role="note">
+              You have read-only access: you can open cases and export evidence packs, but not change them.
+            </p>
+          )}
+
+          {!loading && stats.unassignedOverdue > 0 && (
+            <p className="error-message" role="status">
+              {stats.unassignedOverdue} open case{stats.unassignedOverdue === 1 ? ' has' : 's have'} had no owner for more than 1 working day.
+            </p>
+          )}
+
           {error && <p className="error-message">{error}</p>}
 
           {!orgId ? null : !loading && visible.length === 0 ? (
             <div className="empty-state">
               <p className="empty-state__title">No open cases</p>
               <p className="empty-state__text">
-                {statusFilter ? 'Nothing matches this filter. Try "All statuses".' : 'New reports from your tenants will appear here.'}
+                {statusFilter || channelFilter || ownerFilter
+                  ? 'Nothing matches these filters. Try "All cases", "All statuses" and "All channels".'
+                  : 'New reports from your tenants, and reports you log, will appear here.'}
               </p>
             </div>
           ) : (
@@ -170,8 +241,10 @@ export function CaseListPage({ orgId }: { orgId?: string }) {
                     <tr>
                       <th scope="col">Case</th>
                       <th scope="col">Problem</th>
+                      <th scope="col">Channel</th>
                       <th scope="col">Status</th>
-                      <th scope="col">Reported</th>
+                      <th scope="col">Owner</th>
+                      <th scope="col">Landlord aware</th>
                       <th scope="col">Time left</th>
                     </tr>
                   </thead>
@@ -185,15 +258,30 @@ export function CaseListPage({ orgId }: { orgId?: string }) {
                         </td>
                         <td>
                           <span className="hazard-cell">
-                            <HazardIcon hazard={c.hazardType} size={16} className="hazard-cell__icon" />
-                            {HAZARD_LABELS[c.hazardType]}
-                            {EMERGENCY_HAZARDS.has(c.hazardType) && <span className="choice__tag">Emergency</span>}
+                            <HazardIcon hazard={c.hazardType} category={c.hazardCategory} emergency={isEmergencyCase(c)} size={16} className="hazard-cell__icon" />
+                            {hazardLabel(c)}
+                            {isEmergencyCase(c) && <span className="choice__tag">Emergency</span>}
+                          </span>
+                        </td>
+                        <td>
+                          <span className="hazard-cell">
+                            <ChannelIcon channel={c.channel} />
+                            {channelLabel(c.channel)}
                           </span>
                         </td>
                         <td>
                           <StatusBadge state={c.state} audience="staff" />
                         </td>
-                        <td className="tabular">{DATE_FMT.format(new Date(c.createdAt))}</td>
+                        <td>
+                          {c.assigneeUserId ? (
+                            memberName(staffList, c.assigneeUserId)
+                          ) : (
+                            <span className={c.unassignedOverdue ? 'choice__tag' : 's-meta'} style={c.unassignedOverdue ? { color: 'var(--danger)' } : undefined}>
+                              {c.unassignedOverdue ? 'Unassigned over 1 working day' : 'Unassigned'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="tabular">{DATE_FMT.format(new Date(c.awarenessAt ?? c.createdAt))}</td>
                         <td>{c.nearestDueAt ? <DeadlineCountdown dueAt={c.nearestDueAt} showBar /> : <span className="s-meta">No deadline</span>}</td>
                       </tr>
                     ))}
@@ -240,10 +328,10 @@ export function CaseListPage({ orgId }: { orgId?: string }) {
                   <Link to={`/cases/${c.caseId}`} className="case-card">
                     <span className="case-card__top">
                       <span className="case-card__lead">
-                      <HazardIcon hazard={c.hazardType} />
+                      <HazardIcon hazard={c.hazardType} category={c.hazardCategory} emergency={isEmergencyCase(c)} />
                       <span className="stack-1">
                         <span className="case-card__title" style={{ display: 'block' }}>
-                          {HAZARD_LABELS[c.hazardType]}
+                          {hazardLabel(c)}
                         </span>
                         <span className="t-meta" style={{ display: 'block' }}>
                           Reported {DATE_FMT.format(new Date(c.createdAt))} · <span className="mono">{shortRef(c.caseId)}</span>
@@ -270,4 +358,40 @@ export function CaseListPage({ orgId }: { orgId?: string }) {
       </div>
     </main>
   );
+}
+
+/** HL-002: a small icon per channel so the queue can be scanned by shape. Decorative; the label carries the meaning. */
+function ChannelIcon({ channel }: { channel?: string | undefined }) {
+  const common = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true, className: 'hazard-cell__icon' };
+  switch (channel ?? 'app') {
+    case 'phone':
+      return (
+        <svg {...common}>
+          <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" />
+        </svg>
+      );
+    case 'email':
+    case 'letter':
+    case 'letter_of_claim':
+      return (
+        <svg {...common}>
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <path d="m3 7 9 6 9-6" />
+        </svg>
+      );
+    case 'app':
+      return (
+        <svg {...common}>
+          <rect x="7" y="2" width="10" height="20" rx="2" />
+          <path d="M11 18h2" />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21a8 8 0 0 1 16 0" />
+        </svg>
+      );
+  }
 }

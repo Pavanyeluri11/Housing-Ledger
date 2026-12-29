@@ -16,6 +16,7 @@ export interface DataConstructProps {
 export class DataConstruct extends Construct {
   public readonly table: dynamodb.Table;
   public readonly uploadBucket: s3.Bucket;
+  public readonly anchorBucket: s3.Bucket;
 
   constructor(scope: Construct, id: string, props: DataConstructProps) {
     super(scope, id);
@@ -80,6 +81,15 @@ export class DataConstruct extends Construct {
         // incomplete multipart uploads promptly so they don't accrue
         // storage cost silently.
         { abortIncompleteMultipartUploadAfter: cdk.Duration.days(1) },
+        // HL-008: evidence-pack ZIPs are copies, rebuilt on every export from
+        // the ledger and the original files, so they expire after 7 days
+        // (Object Lock still keeps each version for its retention period).
+        {
+          id: 'ExpireEvidencePackCopies',
+          prefix: 'evidence-packs/',
+          expiration: cdk.Duration.days(7),
+          noncurrentVersionExpiration: cdk.Duration.days(1),
+        },
       ],
       removalPolicy: props.stage === 'dev' ? cdk.RemovalPolicy.DESTROY : cdk.RemovalPolicy.RETAIN,
       // NOTE: autoDeleteObjects relies on a Lambda-backed custom resource
@@ -93,6 +103,36 @@ export class DataConstruct extends Construct {
       // assumed to work: dev-stack teardown with real uploaded test files
       // needs a manual `aws s3api delete-object --bypass-governance-retention`
       // pass first, or simply waiting out the 30-day window.
+      autoDeleteObjects: props.stage === 'dev',
+    });
+
+    // HL-009 "Daily hash anchoring outside the main data store": a separate
+    // bucket (not the upload bucket) so an anchor can never be confused
+    // with, or overwritten alongside, case evidence files. Object Lock,
+    // same GOVERNANCE-in-dev / COMPLIANCE-gated-for-prod split as the
+    // upload bucket above (D7) and for the same reason: COMPLIANCE cannot
+    // be shortened or removed by anyone, including root, so it is not
+    // switched on until a retention period is actually confirmed.
+    //
+    // Retention: the roadmap and PRD leave the real retention period an
+    // open owner decision (same gap as D7's). 1 year is a placeholder
+    // ONLY, chosen to keep dev's GOVERNANCE lock from running indefinitely
+    // during testing — DECISIONS.md D17 records that the owner must set
+    // the real period (tenant disputes / Ombudsman cases can run for
+    // years) before any anchor is relied on for real data.
+    this.anchorBucket = new s3.Bucket(this, 'AnchorBucket', {
+      bucketName: `housingledger-anchors-${props.stage}-${cdk.Stack.of(this).account}`,
+      versioned: true, // required for Object Lock
+      objectLockEnabled: true,
+      objectLockDefaultRetention:
+        props.stage === 'dev' ? s3.ObjectLockRetention.governance(cdk.Duration.days(365)) : undefined,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      enforceSSL: true,
+      removalPolicy: props.stage === 'dev' ? cdk.RemovalPolicy.DESTROY : cdk.RemovalPolicy.RETAIN,
+      // Same caveat as the upload bucket: with GOVERNANCE retention set,
+      // `cdk destroy` in dev will leave this bucket non-empty until the
+      // retention window lapses or someone bypasses it manually.
       autoDeleteObjects: props.stage === 'dev',
     });
   }

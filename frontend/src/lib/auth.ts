@@ -84,6 +84,8 @@ export interface SignInResult {
    * 'code' = an authenticator is already registered; just ask for the code.
    */
   readonly mfaMode?: 'setup' | 'code';
+  /** HL-007: an invited staff member signing in with Cognito's temporary password must choose a new one first. */
+  readonly newPasswordRequired?: boolean;
   /** Real Cognito mode only — undefined in local mode, since there is no CognitoUser instance to carry an MFA challenge on. */
   readonly cognitoUser?: CognitoUser;
 }
@@ -108,6 +110,9 @@ export function signIn(persona: Persona, email: string, password: string): Promi
         resolve({ mfaRequired: false, cognitoUser: user });
       },
       onFailure: reject,
+      // HL-007: staff invited by an admin (Cognito AdminCreateUser) sign in
+      // with a temporary password; Cognito then asks for a new one.
+      newPasswordRequired: () => resolve({ mfaRequired: false, newPasswordRequired: true, cognitoUser: user }),
       // FR-01: MFA required for landlord roles. The landlord pool's
       // MfaConfiguration is REQUIRED (infra/lib/auth-construct.ts), so
       // Cognito itself challenges here — this callback firing at all IS
@@ -118,6 +123,26 @@ export function signIn(persona: Persona, email: string, password: string): Promi
       // First sign-in: no authenticator registered yet. Confirmed against
       // the live landlord pool, which returns MFA_SETUP here. The caller
       // must run startTotpSetup() to get a secret to show the user.
+      mfaSetup: () => resolve({ mfaRequired: true, mfaMode: 'setup', cognitoUser: user }),
+    });
+  });
+}
+
+/**
+ * HL-007: answers Cognito's NEW_PASSWORD_REQUIRED challenge for an invited
+ * staff member. The landlord pool requires MFA, so this normally resolves
+ * with the authenticator setup (or code) step next.
+ */
+export function completeNewPassword(user: CognitoUser, newPassword: string): Promise<SignInResult> {
+  return new Promise((resolve, reject) => {
+    // No attributes are sent: email is already set (and verified) by the admin's invite.
+    user.completeNewPasswordChallenge(newPassword, {}, {
+      onSuccess: () => {
+        sessionStorage.setItem(PERSONA_KEY, 'landlord');
+        resolve({ mfaRequired: false, cognitoUser: user });
+      },
+      onFailure: reject,
+      totpRequired: () => resolve({ mfaRequired: true, mfaMode: 'code', cognitoUser: user }),
       mfaSetup: () => resolve({ mfaRequired: true, mfaMode: 'setup', cognitoUser: user }),
     });
   });

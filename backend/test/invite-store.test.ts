@@ -66,25 +66,49 @@ describe('invite-store', () => {
     await expect(redeemInvite('NOPE')).rejects.toThrow(InviteNotFoundError);
   });
 
-  it('redeeming a valid invite increments uses via a conditional UpdateCommand', async () => {
+  it('redeeming a valid invite increments uses via a conditional PutCommand (UpdateItem is denied by IAM)', async () => {
     const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
-    const { QueryCommand, UpdateCommand } = await import('@aws-sdk/lib-dynamodb');
+    const { QueryCommand, PutCommand, UpdateCommand } = await import('@aws-sdk/lib-dynamodb');
     ddbMock.on(QueryCommand).resolves({
       Items: [{ PK: 'p', SK: 's', uses: 0, max_uses: 5, revoked: false, expires_at: expiresAt, code_hash: 'x' }],
     });
-    ddbMock.on(UpdateCommand).resolves({ Attributes: { uses: 1, max_uses: 5 } });
+    ddbMock.on(PutCommand).resolves({});
     const result = await redeemInvite('SOMECODE12');
     expect(result.uses).toBe(1);
-    const updateCalls = ddbMock.commandCalls(UpdateCommand);
-    expect(updateCalls).toHaveLength(1);
-    expect(updateCalls[0]!.args[0].input.ConditionExpression).toContain('uses < max_uses');
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+    const puts = ddbMock.commandCalls(PutCommand);
+    expect(puts).toHaveLength(1);
+    expect(puts[0]!.args[0].input.Item).toMatchObject({ uses: 1 });
+    expect(puts[0]!.args[0].input.ConditionExpression).toContain('uses = :seen');
+    expect(puts[0]!.args[0].input.ExpressionAttributeValues).toMatchObject({ ':seen': 0 });
   });
 
-  it('revokeInvite sends an UpdateCommand setting revoked=true', async () => {
-    const { UpdateCommand } = await import('@aws-sdk/lib-dynamodb');
-    ddbMock.on(UpdateCommand).resolves({});
+  it('a lost race for the last use is reported as exhausted', async () => {
+    const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+    const { QueryCommand, PutCommand } = await import('@aws-sdk/lib-dynamodb');
+    const { ConditionalCheckFailedException } = await import('@aws-sdk/client-dynamodb');
+    ddbMock.on(QueryCommand).resolves({
+      Items: [{ PK: 'p', SK: 's', uses: 4, max_uses: 5, revoked: false, expires_at: expiresAt, code_hash: 'x' }],
+    });
+    ddbMock.on(PutCommand).rejects(new ConditionalCheckFailedException({ message: 'failed', $metadata: {} }));
+    await expect(redeemInvite('SOMECODE12')).rejects.toThrow(InviteExhaustedError);
+  });
+
+  it('a non-condition error (e.g. AccessDenied) is NOT reported as "used up"', async () => {
+    const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+    const { QueryCommand, PutCommand } = await import('@aws-sdk/lib-dynamodb');
+    ddbMock.on(QueryCommand).resolves({
+      Items: [{ PK: 'p', SK: 's', uses: 0, max_uses: 5, revoked: false, expires_at: expiresAt, code_hash: 'x' }],
+    });
+    ddbMock.on(PutCommand).rejects(Object.assign(new Error('denied'), { name: 'AccessDeniedException' }));
+    await expect(redeemInvite('SOMECODE12')).rejects.toThrow('denied');
+  });
+
+  it('revokeInvite rewrites the item with revoked=true using PutCommand', async () => {
+    const { GetCommand, PutCommand } = await import('@aws-sdk/lib-dynamodb');
+    ddbMock.on(GetCommand).resolves({ Item: { PK: 'p', SK: 's', revoked: false, uses: 1 } });
+    ddbMock.on(PutCommand).resolves({});
     await revokeInvite('org-1', 'prop-1', 'inv-1');
-    const calls = ddbMock.commandCalls(UpdateCommand);
-    expect(calls[0]!.args[0].input.ExpressionAttributeValues).toEqual({ ':true': true });
+    expect(ddbMock.commandCalls(PutCommand)[0]!.args[0].input.Item).toMatchObject({ revoked: true, uses: 1 });
   });
 });

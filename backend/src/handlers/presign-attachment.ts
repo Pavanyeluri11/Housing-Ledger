@@ -2,10 +2,12 @@
  * POST /cases/{caseId}/attachments/presign — FR-06.
  */
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
-import { requireAuthContext, UnauthenticatedError, ForbiddenError } from '../auth/context.js';
+import { requireAuthContext, UnauthenticatedError, ForbiddenError, ReadOnlyRoleError } from '../auth/context.js';
 import { findCaseForCaller } from './get-case.js';
 import { presignAttachmentUpload, UnsupportedMimeTypeError, TooManyAttachmentsError } from '../db/attachment-store.js';
-import { badRequest, notFound, ok, serverError, unauthenticated } from '../http/responses.js';
+import { badRequest, notFound, ok, serverError, unauthenticated, readOnly } from '../http/responses.js';
+import { getMembership } from '../db/org-store.js';
+import { requireCaseWrite } from '../auth/roles.js';
 
 interface PresignBody {
   readonly mimeType: string;
@@ -22,10 +24,15 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
     const body = JSON.parse(event.body ?? '{}') as PresignBody;
     if (!body.mimeType) return badRequest('mimeType is required');
 
-    const result = await presignAttachmentUpload({ caseId, mimeType: body.mimeType });
+    // HL-002: staff and admins on an org case may also attach PDFs.
+    // HL-007: a viewer may not upload (403); staff/admin may also attach PDFs.
+    const role = await requireCaseWrite(getMembership, auth.userId, caseRecord.org_id);
+    const isStaff = role === 'staff' || role === 'admin';
+    const result = await presignAttachmentUpload({ caseId, mimeType: body.mimeType, allowDocuments: isStaff });
     return ok(result);
   } catch (err) {
     if (err instanceof UnauthenticatedError) return unauthenticated(err.message);
+    if (err instanceof ReadOnlyRoleError) return readOnly();
     if (err instanceof ForbiddenError) return notFound('case not found');
     if (err instanceof UnsupportedMimeTypeError) return badRequest(err.message);
     if (err instanceof TooManyAttachmentsError) return badRequest(err.message);

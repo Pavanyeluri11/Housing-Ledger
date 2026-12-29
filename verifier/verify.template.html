@@ -1,0 +1,69 @@
+<!doctype html>
+<!--
+  HousingLedger offline evidence-pack verifier.
+  LICENCE: TODO (owner decision, DECISIONS.md D18).
+
+  Built by verifier/build.mjs from verifier-core.mjs and verifier-ui.js.
+  Do not edit verify.html by hand; edit the sources and run
+  `node verifier/build.mjs`.
+
+  This page works with no network connection. Its Content-Security-Policy
+  forbids loading or sending anything: no scripts, fonts, images or requests
+  from outside this file.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>HousingLedger evidence pack checker</title>
+<style>
+  body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a1a1f; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.6rem; margin-bottom: .25rem; }
+  .lede { color: #44444c; }
+  .pick { display: flex; flex-wrap: wrap; gap: 1rem; margin: 1.5rem 0; }
+  .pick label { display: inline-flex; align-items: center; min-height: 52px; padding: 0 1.25rem; border: 2px solid #1a1a1f; border-radius: 6px; cursor: pointer; font-weight: 600; }
+  .pick input { position: absolute; left: -9999px; }
+  .pick label:focus-within { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+  .banner { border-radius: 6px; padding: 1rem 1.25rem; margin: 1rem 0; border: 2px solid; }
+  .banner.ok { background: #ecfdf3; border-color: #166534; }
+  .banner.bad { background: #fef2f2; border-color: #991b1b; }
+  .banner-title { font-weight: 700; font-size: 1.15rem; margin: 0 0 .25rem; }
+  .checks, .notes { padding-left: 1.25rem; }
+  .checks li { margin: .4rem 0; overflow-wrap: anywhere; }
+  .checks .pass strong { color: #166534; }
+  .checks .fail strong { color: #991b1b; }
+  .notes li { color: #44444c; overflow-wrap: anywhere; }
+  details { margin-top: 2rem; color: #44444c; }
+  code { font-size: .9em; }
+</style>
+</head>
+<body>
+<h1>Evidence pack checker</h1>
+<p class="lede">Checks a HousingLedger evidence pack on this computer. Nothing is uploaded, and it works with no internet connection.</p>
+
+<div class="pick">
+  <label>Choose the pack ZIP file<input type="file" id="zip" accept=".zip,application/zip"></label>
+  <label>Or choose an unzipped pack folder<input type="file" id="folder" webkitdirectory multiple></label>
+</div>
+
+<div id="result" role="status" aria-live="polite"></div>
+
+<details>
+  <summary>What this checks, and how</summary>
+  <ol>
+    <li>Every file in <code>manifest.json</code> is present and has the SHA-256 listed.</li>
+    <li>The case record in <code>ledger.json</code>: each entry's seal is recomputed as SHA-256 of the previous seal (as hex text) followed by the entry's contents in RFC 8785 canonical JSON. The first entry that does not match is named.</li>
+    <li>Each photo and document matches the SHA-256 sealed in the record when it was uploaded.</li>
+    <li>Each written summary's text matches the hash sealed with it.</li>
+    <li>Each daily anchor: its Merkle root is recomputed from its own list of case seals, and the entry it recorded for this case must still have the same seal. An anchor is written once a day outside the main database, so this catches a record rewritten after that day.</li>
+  </ol>
+  <p>The method is in this file's source (view source). You can check it with any SHA-256 tool.</p>
+</details>
+
+<script>
+/*__VERIFIER_SCRIPT__*/
+</script>
+</body>
+</html>

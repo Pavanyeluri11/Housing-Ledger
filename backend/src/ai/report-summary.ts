@@ -27,6 +27,7 @@ export interface ReportSummary {
 
 export interface ReportAnswers {
   readonly hazard_type?: unknown;
+  readonly hazard_category?: unknown; // HL-001 cases
   readonly room?: unknown;
   readonly area_size?: unknown;
   readonly duration?: unknown;
@@ -84,7 +85,7 @@ function answersText(answers: ReportAnswers): string {
   const line = (label: string, value: unknown) =>
     value === undefined || value === null || value === '' ? undefined : `${label}: ${typeof value === 'boolean' ? (value ? 'yes' : 'no') : String(value)}`;
   return [
-    line('Problem type', answers.hazard_type),
+    line('Problem type', answers.hazard_type ?? answers.hazard_category),
     line('Room', answers.room),
     line('Size of affected area', answers.area_size),
     line('How long', answers.duration),

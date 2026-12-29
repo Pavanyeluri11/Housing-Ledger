@@ -2082,3 +2082,39 @@ time,
 .timeline__body {
   white-space: pre-line;
 }
+
+/* HL-005: written summary letters (screen + print) */
+.letter__text,
+.letter-preview {
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.55;
+  margin: 0;
+  color: var(--ink, #111);
+}
+.letter-preview {
+  border: 1px solid var(--line, #ccc);
+  border-radius: 8px;
+  padding: 16px;
+  max-height: 480px;
+  overflow: auto;
+}
+@media print {
+  .site-header,
+  .no-print,
+  .side-stack,
+  .timeline {
+    display: none !important;
+  }
+  .letter {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+    break-inside: avoid;
+  }
+  .letter__text {
+    font-size: 12pt;
+    color: #000;
+  }
+}

@@ -11,7 +11,8 @@
  * Primary key: PK (partition), SK (sort).
  * GSI1: GSI1PK / GSI1SK — "entity listing" patterns (open cases by org
  *        sorted by due date; cases for a tenant; properties for an org).
- * GSI2: GSI2PK / GSI2SK — invite lookup by code hash.
+ * GSI2: GSI2PK / GSI2SK — invite lookup by code hash; also the "every org"
+ *        list (GSI2PK = ORGLIST) the daily sweeps read.
  *
  * Every item also carries `org_id` (or `owner_user_id` for unlinked tenant
  * cases, per PRD section 8's note) so a Lambda's query can be double-checked
@@ -36,6 +37,13 @@ export type EntityType =
 // --- Organisation ---------------------------------------------------------
 export const orgPk = (orgId: string) => `ORG#${orgId}`;
 export const orgSk = () => `ORG#META`;
+// "Every org" listing for the daily sweeps: a sparse GSI2 entry on the org
+// META record only. One fixed partition, `ORGLIST`, which can't collide with
+// the invite lookup's `INVITEHASH#<hash>` partitions (different prefix, and
+// no `#`). Fine at pilot scale; a hot partition only matters at many
+// thousands of orgs.
+export const ORG_LIST_GSI2_PK = 'ORGLIST';
+export const orgListGsi2Sk = (orgId: string) => `ORG#${orgId}`;
 
 // --- User (one row per Cognito sub, across whichever pool) ---------------
 export const userPk = (userId: string) => `USER#${userId}`;

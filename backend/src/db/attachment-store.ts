@@ -22,6 +22,8 @@ import type { AttachmentRecord } from './records.js';
 import { s3Client, UPLOAD_BUCKET } from './s3-client.js';
 
 export const ACCEPTED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/heic']);
+/** HL-002: staff may also attach documents (a letter of claim, an email saved as PDF). Never sent to the AI. */
+export const STAFF_DOCUMENT_MIME_TYPES = new Set(['application/pdf']);
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_ATTACHMENTS_PER_CASE = 10;
 const PRESIGN_EXPIRY_SECONDS = 15 * 60; // PRD section 10: "15 minutes or less"
@@ -32,13 +34,16 @@ export class TooManyAttachmentsError extends Error {}
 export interface PresignUploadInput {
   readonly caseId: string;
   readonly mimeType: string;
+  /** Staff/admin on an org case: PDFs are accepted as well as photos. */
+  readonly allowDocuments?: boolean;
 }
 
 export async function presignAttachmentUpload(
   input: PresignUploadInput,
 ): Promise<{ attachmentId: string; s3Key: string; uploadUrl: string; expiresInSeconds: number }> {
-  if (!ACCEPTED_MIME_TYPES.has(input.mimeType)) {
-    throw new UnsupportedMimeTypeError(`${input.mimeType} is not accepted; allowed: jpeg, png, heic`);
+  const isDocument = Boolean(input.allowDocuments) && STAFF_DOCUMENT_MIME_TYPES.has(input.mimeType);
+  if (!ACCEPTED_MIME_TYPES.has(input.mimeType) && !isDocument) {
+    throw new UnsupportedMimeTypeError(`${input.mimeType} is not accepted; allowed: jpeg, png, heic${input.allowDocuments ? ', pdf' : ''}`);
   }
   const existing = await listAttachmentsForCase(input.caseId);
   if (existing.length >= MAX_ATTACHMENTS_PER_CASE) {
@@ -46,7 +51,8 @@ export async function presignAttachmentUpload(
   }
 
   const attachmentId = randomUUID();
-  const extension = input.mimeType === 'image/jpeg' ? 'jpg' : input.mimeType === 'image/png' ? 'png' : 'heic';
+  const extension =
+    input.mimeType === 'image/jpeg' ? 'jpg' : input.mimeType === 'image/png' ? 'png' : input.mimeType === 'application/pdf' ? 'pdf' : 'heic';
   const s3Key = `attachments/${input.caseId}/${attachmentId}.${extension}`;
 
   const uploadUrl = await getSignedUrl(

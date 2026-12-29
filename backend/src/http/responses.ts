@@ -45,6 +45,11 @@ export function forbidden(message: string): APIGatewayProxyStructuredResultV2 {
   return json(403, { error: 'forbidden', message });
 }
 
+/** HL-007: a `viewer` (read-only) tried to change something. */
+export function readOnly(): APIGatewayProxyStructuredResultV2 {
+  return forbidden('Your role is read-only (viewer): you can read cases and evidence packs, but not change them.');
+}
+
 export function conflict(message: string): APIGatewayProxyStructuredResultV2 {
   return json(409, { error: 'conflict', message });
 }

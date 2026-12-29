@@ -1,7 +1,8 @@
 /**
  * Scheduled Lambda targets for the compliance clock's deadline
  * warnings/due-checks (services/scheduler.ts's EventBridge Scheduler
- * one-offs target this) and the daily auto-close sweep.
+ * one-offs target this), the daily auto-close sweep, and the daily hash
+ * anchor sweep (HL-009).
  */
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
@@ -9,13 +10,19 @@ import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import type { Table } from 'aws-cdk-lib/aws-dynamodb';
+import type { Bucket } from 'aws-cdk-lib/aws-s3';
+import type { UserPool } from 'aws-cdk-lib/aws-cognito';
 import { makeFunction } from './lambda-factory';
 
 export interface SchedulingConstructProps {
   readonly table: Table;
   readonly sesFromAddress: string;
-  /** Known pilot-scale org ids for the auto-close sweep (DECISIONS.md: no table-wide org enumeration mechanism yet at this scale). */
+  /** Staff emails are looked up here when the USER record has none (access tokens carry no email claim). */
+  readonly landlordPool: UserPool;
+  /** Optional extra org ids passed in the sweeps' EventBridge input. The sweeps already process every org on the GSI2 ORGLIST index (DECISIONS.md D20); these are merged in, de-duplicated. */
   readonly pilotOrgIds: readonly string[];
+  /** HL-009: the separate Object Lock bucket the daily anchor sweep writes to — never the upload bucket. */
+  readonly anchorBucket: Bucket;
 }
 
 export class SchedulingConstruct extends Construct {
@@ -30,7 +37,7 @@ export class SchedulingConstruct extends Construct {
 
     const deadlineWarningFn = makeFunction(this, 'DeadlineWarningFn', {
       entry: 'handlers/deadline-warning-tick.ts',
-      environment: commonEnv,
+      environment: { ...commonEnv, LANDLORD_POOL_ID: props.landlordPool.userPoolId },
       timeout: cdk.Duration.seconds(15),
     });
     this.grantLedgerWrite(deadlineWarningFn, props.table);
@@ -40,6 +47,9 @@ export class SchedulingConstruct extends Construct {
         resources: ['*'],
         conditions: { StringEquals: { 'ses:FromAddress': props.sesFromAddress } },
       }),
+    );
+    deadlineWarningFn.addToRolePolicy(
+      new iam.PolicyStatement({ actions: ['cognito-idp:ListUsers'], resources: [props.landlordPool.userPoolArn] }),
     );
     this.deadlineWarningFnArn = deadlineWarningFn.functionArn;
 
@@ -66,6 +76,36 @@ export class SchedulingConstruct extends Construct {
       schedule: events.Schedule.cron({ minute: '0', hour: '6' }),
       targets: [
         new targets.LambdaFunction(autoCloseFn, {
+          event: events.RuleTargetInput.fromObject({ orgIds: props.pilotOrgIds }),
+        }),
+      ],
+    });
+
+    // HL-009: daily hash anchoring outside the main data store. Read-only
+    // against the ledger table (it only reads each case's current chain
+    // tail — `appendCaseEvent()` remains the sole ledger writer), so this
+    // Lambda gets READ_ACTIONS on the table (index/* covers the GSI2 org
+    // list, D20) and write access to the
+    // SEPARATE anchor bucket only, never the upload bucket.
+    const dailyAnchorFn = makeFunction(this, 'DailyAnchorSweepFn', {
+      entry: 'handlers/daily-anchor-sweep.ts',
+      environment: { TABLE_NAME: props.table.tableName, ANCHOR_BUCKET: props.anchorBucket.bucketName },
+      timeout: cdk.Duration.minutes(5),
+    });
+    dailyAnchorFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:BatchGetItem'],
+        resources: [props.table.tableArn, `${props.table.tableArn}/index/*`],
+      }),
+    );
+    props.anchorBucket.grantPut(dailyAnchorFn);
+
+    new events.Rule(this, 'DailyAnchorSweepSchedule', {
+      // 07:00 UTC — after the auto-close sweep (06:00), so a case closed
+      // overnight is anchored in its post-close state the same day.
+      schedule: events.Schedule.cron({ minute: '0', hour: '7' }),
+      targets: [
+        new targets.LambdaFunction(dailyAnchorFn, {
           event: events.RuleTargetInput.fromObject({ orgIds: props.pilotOrgIds }),
         }),
       ],

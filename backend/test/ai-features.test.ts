@@ -5,6 +5,7 @@ import { findBannedWord, AiGuardrailViolationError, AiSchemaValidationError } fr
 import { bedrockModelId, DEFAULT_BEDROCK_MODEL_ID, parseModelJson } from '../src/ai/bedrock.js';
 import { validateAndGuardReportSummary, generateReportSummary } from '../src/ai/report-summary.js';
 import { validateWrittenSummary, draftWrittenSummary } from '../src/ai/written-summary.js';
+import { findAllBannedWords } from '../src/ai/guardrails.js';
 import { checkPhotoQuality } from '../src/ai/photo-quality-check.js';
 
 const bedrock = new BedrockRuntimeClient({});
@@ -103,25 +104,54 @@ describe('report summary (PRD section 7 item 2)', () => {
   });
 });
 
-describe('written summary draft (FR-17)', () => {
-  const notes = 'Inspected 3 Dec. Significant mould behind wardrobe from a failed extractor fan. Fan to be replaced.';
-  const draft = { subject: 'Findings from our visit', body: 'Dear tenant,\nWe found significant mould behind the wardrobe. We will replace the fan on [ADD DATE].' };
+describe('written summary draft v2 (FR-17, HL-005 template)', () => {
+  const notes = 'Inspected 3 Dec. Significant mould behind wardrobe from a failed extractor fan. Fan to be replaced. Area treated with mould wash today.';
+  const draft = {
+    subject: 'Findings from our visit',
+    sections: {
+      safety_steps: 'We treated the affected area with mould wash.',
+      fixing: 'We will replace the extractor fan. We aim to start this by [ADD DATE] and complete it by [ADD DATE].',
+      preventing: 'We will check the ventilation in the room.',
+      staying_safe: '',
+    },
+  };
+  const ctx = { caseRef: 'HL-1', hazardLabel: 'Damp and mould', reportedOn: '1 December 2026', investigationNotes: notes, orgName: 'Fake Homes' };
 
-  it('allows judgement words that staff wrote in their notes', () => {
-    expect(validateWrittenSummary(draft, notes).body).toContain('significant');
+  it('accepts section text and lets staff\'s own judgement words through', () => {
+    const ok = validateWrittenSummary({ ...draft, sections: { ...draft.sections, fixing: 'This is the significant mould we found.' } }, notes);
+    expect(ok.sections.fixing).toContain('significant');
+    expect(ok.sections.staying_safe).toBeUndefined();
   });
-  it('rejects judgement words the model introduced itself', () => {
-    expect(() => validateWrittenSummary({ ...draft, body: 'This is urgent and dangerous.' }, notes)).toThrow(AiGuardrailViolationError);
+  it('rejects judgement words the model introduced itself (existing guardrail)', () => {
+    expect(() => validateWrittenSummary({ ...draft, sections: { fixing: 'This is urgent and dangerous.' } }, notes)).toThrow(AiGuardrailViolationError);
   });
-  it('rejects a body over 350 words', () => {
-    const long = Array.from({ length: 351 }, () => 'word').join(' ');
-    expect(() => validateWrittenSummary({ ...draft, body: long }, notes)).toThrow(AiSchemaValidationError);
+  it('rejects a date the staff notes do not contain (never invent dates)', () => {
+    expect(() => validateWrittenSummary({ ...draft, sections: { fixing: 'We will replace the fan on 12 January.' } }, notes)).toThrow(AiSchemaValidationError);
+    expect(() => validateWrittenSummary({ ...draft, sections: { fixing: 'We will come on Monday.' } }, notes)).toThrow(AiSchemaValidationError);
+    expect(validateWrittenSummary({ ...draft, sections: { safety_steps: 'We inspected on 3 Dec.' } }, notes).sections.safety_steps).toContain('3 Dec');
   });
-  it('returns the draft for staff to edit; a timeout becomes a skip', async () => {
+  it('rejects a section over 120 words', () => {
+    const long = Array.from({ length: 121 }, () => 'word').join(' ');
+    expect(() => validateWrittenSummary({ ...draft, sections: { fixing: long } }, notes)).toThrow(AiSchemaValidationError);
+  });
+  it('the draft for a fixture case has headings 1 (What we found), "Fixing the problem" and "Complaints process", placeholders, and no banned words beyond staff\'s', async () => {
     modelReplies(draft);
-    const ctx = { caseRef: 'HL-1', hazardLabel: 'Damp and mould', reportedOn: '1 December 2026', investigationNotes: notes };
-    expect((await draftWrittenSummary(ctx, bedrock)).result?.subject).toBe('Findings from our visit');
-
+    const outcome = await draftWrittenSummary(ctx, bedrock);
+    expect(outcome.promptVersion).toBe('written-summary-v2');
+    const body = outcome.result!.body;
+    expect(body).toMatch(/^1\. What we found$/m);
+    expect(body).toMatch(/^\d\. Fixing the problem$/m);
+    expect(body).toMatch(/^\d\. Complaints process$/m);
+    expect(body).toContain('Housing Ombudsman');
+    expect(body).toContain(notes); // the finding is staff's own text, verbatim
+    expect(body).toContain('[SAY WHETHER THE INVESTIGATION IDENTIFIED A SIGNIFICANT OR EMERGENCY HAZARD]');
+    expect(body).toContain('[HOW TO CONTACT US]');
+    const allowed = new Set(findAllBannedWords(notes));
+    for (const section of Object.values(outcome.result!.sections)) {
+      expect(findAllBannedWords(section).filter((w) => !allowed.has(w))).toEqual([]);
+    }
+  });
+  it('a timeout becomes a skip', async () => {
     const abort = Object.assign(new Error('aborted'), { name: 'AbortError' });
     bedrockMock.on(InvokeModelCommand).rejects(abort);
     expect(await draftWrittenSummary(ctx, bedrock)).toMatchObject({ skipped: true, reason: 'timeout' });

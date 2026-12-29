@@ -65,7 +65,8 @@ describe('GET /cases/{caseId} — AC-08 cross-org isolation', () => {
       .on(GetCommand)
       .resolvesOnce({ Item: undefined }) // unlinked-own
       .resolvesOnce({ Item: undefined }) // tenant-pointer
-      .resolvesOnce({ Item: caseRecord }); // org-A lookup
+      .resolvesOnce({ Item: caseRecord }) // org-A lookup
+      .resolvesOnce({ Item: { role: 'staff', status: 'active' } }); // HL-007: caller's role, for the owner fields
     ddbMock.on(QueryCommand).resolves({
       Items: [{ user_id: 'staff-org-a', org_id: 'org-A', role: 'staff', status: 'active' }],
     });
@@ -75,6 +76,7 @@ describe('GET /cases/{caseId} — AC-08 cross-org isolation', () => {
     expect(response.statusCode).toBe(200);
     expect(JSON.parse(response.body!).case.caseId).toBe('case-1');
     expect(JSON.parse(response.body!).case.orgId).toBe('org-A');
+    expect(JSON.parse(response.body!).case.viewerRole).toBe('staff');
   });
 
   it('a tenant CAN fetch their own unlinked case directly', async () => {

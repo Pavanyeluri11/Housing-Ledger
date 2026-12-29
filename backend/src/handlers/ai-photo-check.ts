@@ -8,15 +8,17 @@
  * ordering AC-09 requires.
  */
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
-import { requireAuthContext, UnauthenticatedError, ForbiddenError } from '../auth/context.js';
+import { requireAuthContext, UnauthenticatedError, ForbiddenError, ReadOnlyRoleError } from '../auth/context.js';
 import { findCaseForCaller } from './get-case.js';
+import { getMembership } from '../db/org-store.js';
+import { requireCaseWrite } from '../auth/roles.js';
 import { recordAiCheck } from '../db/attachment-store.js';
 import { s3Client, UPLOAD_BUCKET } from '../db/s3-client.js';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { checkPhotoQuality } from '../ai/photo-quality-check.js';
 import { appendCaseEvent } from '../db/case-store.js';
 import { loadHolidaySet } from '../clock/holiday-source.js';
-import { badRequest, notFound, ok, serverError, unauthenticated } from '../http/responses.js';
+import { badRequest, notFound, ok, serverError, unauthenticated, readOnly } from '../http/responses.js';
 
 export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<APIGatewayProxyStructuredResultV2> {
   try {
@@ -29,6 +31,8 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
 
     const caseRecord = await findCaseForCaller(auth.userId, caseId);
     if (!caseRecord) return notFound('case not found');
+
+    await requireCaseWrite(getMembership, auth.userId, caseRecord.org_id); // HL-007: viewers get 403
 
     const object = await s3Client.send(new GetObjectCommand({ Bucket: UPLOAD_BUCKET, Key: s3Key }));
     const bytes = await object.Body!.transformToByteArray();
@@ -70,6 +74,7 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
     return ok({ skipped: false, result: outcome.result });
   } catch (err) {
     if (err instanceof UnauthenticatedError) return unauthenticated(err.message);
+    if (err instanceof ReadOnlyRoleError) return readOnly();
     if (err instanceof ForbiddenError) return notFound('case not found');
     if (err instanceof SyntaxError) return badRequest('request body is not valid JSON');
     return serverError(err);

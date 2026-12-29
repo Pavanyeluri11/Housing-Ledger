@@ -10,24 +10,38 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import type { CaseDetail, CaseEventView, VerifyResult } from '../lib/types';
-import { HAZARD_LABELS, EMERGENCY_HAZARDS } from '../lib/types';
+import { hazardLabel, isEmergencyCase } from '../lib/types';
+import { DeadlineList } from '../components/DeadlineList';
 import { getActivePersona } from '../lib/auth';
 import { StatusBadge } from '../components/StatusBadge';
 import { DeadlineCard, DeadlineCountdown } from '../components/DeadlineCountdown';
 import { EmergencyStrip } from '../components/EmergencyBanner';
 import { VerifyPanel, VerifyChip, type VerifyState } from '../components/VerifyPanel';
+import { EvidencePackButton } from '../components/EvidencePackButton';
 import { Timeline } from '../components/Timeline';
 import { Field, ErrorSummary } from '../components/Field';
 import { HazardIcon } from '../components/HazardIcon';
-import { AiSummaryPanel, InvestigationForm, WrittenSummaryForm } from '../components/AiPanels';
+import { AiSummaryPanel, InvestigationForm, WrittenSummaryForm, WorksCompletedNoticeForm } from '../components/AiPanels';
+import { LetterView } from '../components/LetterView';
+import { ReclassifyForm } from '../components/ReclassifyForm';
+import { ComplaintLinkForm } from '../components/ComplaintLinkForm';
+import { channelLabel } from '../lib/channel-labels';
+import { OwnerPanel } from '../components/OwnerPanel';
+import { canWrite, useStaffList } from '../lib/staff';
 
 const STAFF_ACTIONS: Array<{ eventType: string; label: string; fromStates: string[] }> = [
   // investigation_logged and summary_sent have their own forms (components/AiPanels.tsx).
   { eventType: 'made_safe', label: 'Record made safe', fromStates: ['summary_sent'] },
   { eventType: 'alt_accommodation_offered', label: 'Offer alternative accommodation', fromStates: ['summary_sent'] },
-  { eventType: 'further_works_done', label: 'Record further works done', fromStates: ['made_safe'] },
+  // HL-001 supplementary preventative work (SPW). Begin / steps-taken can be
+  // recorded alongside make-safe, so they are offered from several states.
+  { eventType: 'spw_begun', label: 'Record preventative work begun', fromStates: ['investigated', 'summary_sent', 'made_safe'] },
+  { eventType: 'spw_steps_taken', label: 'Record steps taken to begin preventative work', fromStates: ['investigated', 'summary_sent', 'made_safe'] },
+  { eventType: 'spw_completed', label: 'Record preventative work completed', fromStates: ['made_safe'] },
   { eventType: 'staff_responded', label: 'Respond to dispute', fromStates: ['disputed'] },
 ];
+
+const LONG_DATE_FMT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/London' });
 
 const DATE_FMT = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
@@ -56,7 +70,8 @@ export function CaseDetailPage() {
   const [busyAction, setBusyAction] = useState<string | undefined>();
   const persona = getActivePersona();
   const audience = persona === 'landlord' ? 'staff' : 'tenant';
-  const evidenceHref = `${import.meta.env['VITE_API_BASE_URL']}/cases/${caseId}/evidence-pack`;
+  // HL-007: the org's staff (owner names, the owner picker). Landlord sessions only.
+  const { list: staffList } = useStaffList(audience === 'staff' ? caseDetail?.orgId : undefined);
 
   const reload = useCallback(async () => {
     if (!caseId) return;
@@ -87,7 +102,7 @@ export function CaseDetailPage() {
   }
 
   async function sendAction(eventType: string, payload: Record<string, unknown> = {}): Promise<boolean> {
-    if (!caseId) return false;
+    if (!caseId || busyAction) return false; // one action at a time: a double-click must not send twice
     setActionError(undefined);
     setBusyAction(eventType);
     try {
@@ -97,7 +112,12 @@ export function CaseDetailPage() {
       return true;
     } catch (err) {
       // AC-15: an illegal transition comes back as 409 with a clear reason.
-      setActionError(err instanceof ApiError ? String(err.message) : 'Could not record that action');
+      if (err instanceof ApiError && err.status === 409) {
+        await reload().catch(() => undefined);
+        setActionError('This case has already moved on, so that action no longer applies. The page now shows its current state.');
+      } else {
+        setActionError(err instanceof ApiError ? String(err.message) : 'Could not record that action');
+      }
       return false;
     } finally {
       setBusyAction(undefined);
@@ -128,8 +148,13 @@ export function CaseDetailPage() {
     );
   }
 
-  const hazard = HAZARD_LABELS[caseDetail.hazardType];
-  const isEmergency = EMERGENCY_HAZARDS.has(caseDetail.hazardType);
+  const hazard = hazardLabel(caseDetail);
+  // HL-005: one written summary (or works-completed notice) per investigation.
+  const investigations = events.filter((e) => e.eventType === 'investigation_logged').length;
+  const summariesGiven = events.filter((e) => e.eventType === 'summary_sent' || e.eventType === 'works_completed_notice').length;
+  const needsSummary = investigations > summariesGiven;
+  const letters = events.filter((e) => e.eventType === 'summary_sent' && typeof e.payload['summary'] === 'string');
+  const isEmergency = isEmergencyCase(caseDetail);
   const breached = events.some((e) => e.eventType === 'deadline_breached');
   const canEscalate = persona === 'tenant' && (caseDetail.state === 'disputed' || breached);
   const chainHead = events.length > 0 ? [...events].sort((a, b) => b.seq - a.seq)[0]!.hash : undefined;
@@ -141,7 +166,7 @@ export function CaseDetailPage() {
       entryCount={events.length}
       chainHead={chainHead}
       onCheck={() => void runVerify()}
-      evidenceHref={evidenceHref}
+      evidencePack={caseId ? <EvidencePackButton caseId={caseId} audience={audience} /> : null}
       audience={audience}
     />
   );
@@ -171,6 +196,9 @@ export function CaseDetailPage() {
   // ------------------------------------------------------------ staff
   if (audience === 'staff') {
     const actions = STAFF_ACTIONS.filter((a) => a.fromStates.includes(caseDetail.state));
+    // HL-007: viewers (read-only) see the case and can export the pack, but get no write controls.
+    const readOnly = caseDetail.viewerRole !== undefined && !canWrite(caseDetail.viewerRole);
+    const isOpenCase = caseDetail.state !== 'closed' && caseDetail.state !== 'draft';
     return (
       <main className="page page--wide page--compact">
         <div className="stack-5">
@@ -188,7 +216,8 @@ export function CaseDetailPage() {
             </div>
             <h1 className="s-h1">{hazard}</h1>
             <p className="s-meta">
-              Reported {DATE_FMT.format(new Date(caseDetail.awarenessAt))} · {caseDetail.mode === 'linked' ? 'Linked tenant' : 'Unlinked (email)'} ·
+              Landlord aware {DATE_FMT.format(new Date(caseDetail.awarenessAt))} ·{' '}
+              {caseDetail.mode === 'linked' ? 'Linked tenant' : caseDetail.mode === 'staff_logged' ? `Logged by staff (${channelLabel(caseDetail.channel).toLowerCase()})` : 'Unlinked (email)'} ·
               Rule set {caseDetail.ruleSetVersion}
             </p>
           </div>
@@ -206,6 +235,9 @@ export function CaseDetailPage() {
                 </span>
               </div>
               <Timeline events={events} audience="staff" />
+              {letters.map((e) => (
+                <LetterView key={e.seq} event={e} audience="staff" />
+              ))}
             </section>
 
             <aside className="side-stack">
@@ -217,8 +249,13 @@ export function CaseDetailPage() {
                     <DeadlineCountdown dueAt={caseDetail.nearestDueAt} showBar />
                   </div>
                 )}
+                {caseDetail.deadlines && caseDetail.deadlines.length > 0 && (
+                  <DeadlineList deadlines={caseDetail.deadlines} ruleSetVersion={caseDetail.ruleSetVersion} />
+                )}
                 {actionError && <p className="error-message">{actionError}</p>}
-                {caseDetail.state === 'reported' ? (
+                {readOnly ? (
+                  <p className="s-meta">You have read-only access to this case.</p>
+                ) : caseDetail.state === 'reported' ? (
                   <div className="stack-3">
                     <p className="s-meta">Classify this case. Each choice is recorded with the time and your name.</p>
                     <div className="btn-row" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
@@ -226,6 +263,7 @@ export function CaseDetailPage() {
                         type="button"
                         className="btn btn--primary"
                         aria-busy={busyAction === 'classified'}
+                        disabled={Boolean(busyAction)}
                         onClick={() => void sendAction('classified', { classification: 'emergency' })}
                       >
                         Emergency hazard
@@ -233,6 +271,7 @@ export function CaseDetailPage() {
                       <button
                         type="button"
                         className="btn btn--secondary"
+                        disabled={Boolean(busyAction)}
                         onClick={() => void sendAction('classified', { classification: 'significant' })}
                       >
                         Significant hazard
@@ -240,7 +279,12 @@ export function CaseDetailPage() {
                       <button
                         type="button"
                         className="btn btn--secondary"
-                        onClick={() => void sendAction('classified', { classification: 'not_significant' })}
+                        disabled={Boolean(busyAction)}
+                        onClick={() => {
+                          if (window.confirm('Mark as not significant? This stops the Awaab\'s Law deadlines and handles it as a normal repair. You can correct it later, with a reason, until an investigation is logged.')) {
+                            void sendAction('classified', { classification: 'not_significant' });
+                          }
+                        }}
                       >
                         Not significant
                       </button>
@@ -249,7 +293,57 @@ export function CaseDetailPage() {
                 ) : caseDetail.state === 'triaged' ? (
                   <InvestigationForm busy={busyAction === 'investigation_logged'} onSubmit={(findings) => sendAction('investigation_logged', { findings })} />
                 ) : caseDetail.state === 'investigated' ? (
-                  <WrittenSummaryForm caseId={caseDetail.caseId} busy={busyAction === 'summary_sent'} onSend={(payload) => sendAction('summary_sent', payload)} />
+                  <div className="stack-4">
+                    {needsSummary && (
+                      <WrittenSummaryForm
+                        caseId={caseDetail.caseId}
+                        hazardLabel={hazard}
+                        reportedOn={LONG_DATE_FMT.format(new Date(caseDetail.awarenessAt))}
+                        busy={busyAction === 'summary_sent'}
+                        onSend={(payload) => sendAction('summary_sent', payload)}
+                      />
+                    )}
+                    {/* HL-005: made safe before the summary. The summary duty still runs until a summary or a works-completed notice is recorded. */}
+                    <button
+                      type="button"
+                      className="btn btn--secondary"
+                      disabled={Boolean(busyAction)}
+                      onClick={() => void sendAction('made_safe', { summary_exempt: true })}
+                    >
+                      Record made safe (summary still to follow)
+                    </button>
+                    <div className="btn-row" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+                      {actions.map((action) => (
+                        <button
+                          key={action.eventType}
+                          type="button"
+                          className="btn btn--secondary"
+                          aria-busy={busyAction === action.eventType}
+                          onClick={() => void sendAction(action.eventType)}
+                        >
+                          {busyAction === action.eventType ? 'Saving…' : action.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : needsSummary && (caseDetail.state === 'made_safe' || caseDetail.state === 'resolved') ? (
+                  <div className="stack-4">
+                    <WrittenSummaryForm
+                      caseId={caseDetail.caseId}
+                      hazardLabel={hazard}
+                      reportedOn={LONG_DATE_FMT.format(new Date(caseDetail.awarenessAt))}
+                      busy={busyAction === 'summary_sent'}
+                      onSend={(payload) => sendAction('summary_sent', payload)}
+                    />
+                    <WorksCompletedNoticeForm busy={busyAction === 'works_completed_notice'} onSend={(payload) => sendAction('works_completed_notice', payload)} />
+                    <div className="btn-row" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+                      {actions.map((action) => (
+                        <button key={action.eventType} type="button" className="btn btn--secondary" disabled={Boolean(busyAction)} onClick={() => void sendAction(action.eventType)}>
+                          {busyAction === action.eventType ? 'Saving…' : action.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 ) : actions.length > 0 ? (
                   <div className="btn-row" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
                     {actions.map((action, i) => (
@@ -258,6 +352,7 @@ export function CaseDetailPage() {
                         type="button"
                         className={`btn ${i === 0 ? 'btn--primary' : 'btn--secondary'}`}
                         aria-busy={busyAction === action.eventType}
+                        disabled={Boolean(busyAction)}
                         onClick={() => void sendAction(action.eventType)}
                       >
                         {busyAction === action.eventType ? 'Saving…' : action.label}
@@ -267,17 +362,46 @@ export function CaseDetailPage() {
                 ) : (
                   <p className="s-meta">No action needed from you right now.</p>
                 )}
+                {!readOnly && (caseDetail.state === 'triaged' || caseDetail.state === 'normal_repair') && (
+                  <ReclassifyForm
+                    current={caseDetail.classification}
+                    busy={busyAction === 'reclassified'}
+                    onSubmit={(to, reason) => sendAction('reclassified', { to, reason })}
+                  />
+                )}
+                {!readOnly && (
+                  <ComplaintLinkForm
+                    canReclassify={caseDetail.state === 'triaged' || caseDetail.state === 'normal_repair'}
+                    linkBusy={busyAction === 'complaint_linked'}
+                    noteBusy={busyAction === 'comment_added'}
+                    onLink={(stage, reference, receivedAt) => sendAction('complaint_linked', { stage, reference, receivedAt })}
+                    onReassessNote={(note) => sendAction('comment_added', { note })}
+                  />
+                )}
               </div>
 
-              {caseDetail.mode === 'linked' && <AiSummaryPanel caseId={caseDetail.caseId} />}
+              {caseDetail.orgId && (
+                <OwnerPanel
+                  caseId={caseDetail.caseId}
+                  assigneeUserId={caseDetail.assigneeUserId}
+                  unassignedOverdue={caseDetail.unassignedOverdue}
+                  isOpen={isOpenCase}
+                  staffList={staffList}
+                  onChanged={() => void reload()}
+                />
+              )}
 
-              <div className="card stack-4">{commentBox}</div>
+              {!readOnly && caseDetail.mode === 'linked' && <AiSummaryPanel caseId={caseDetail.caseId} />}
+
+              {!readOnly && caseDetail.mode === 'staff_logged' && caseDetail.orgId && caseDetail.propertyId && (
+                <LinkTenantPanel orgId={caseDetail.orgId} propertyId={caseDetail.propertyId} caseId={caseDetail.caseId} onLinked={() => void reload()} />
+              )}
+
+              {!readOnly && <div className="card stack-4">{commentBox}</div>}
 
               {verifyPanel}
 
-              <a className="btn btn--secondary btn--block" href={evidenceHref} target="_blank" rel="noreferrer">
-                Download evidence pack
-              </a>
+              <EvidencePackButton caseId={caseDetail.caseId} audience="staff" block />
             </aside>
           </div>
         </div>
@@ -295,7 +419,7 @@ export function CaseDetailPage() {
           </Link>
           <div className="case-header">
             <div className="page-head">
-              <HazardIcon hazard={caseDetail.hazardType} size={26} className="page-head__icon" />
+              <HazardIcon hazard={caseDetail.hazardType} category={caseDetail.hazardCategory} emergency={isEmergency} size={26} className="page-head__icon" />
               <h1 className="t-h1">{hazard}</h1>
             </div>
             <div className="case-header__meta">
@@ -344,10 +468,19 @@ export function CaseDetailPage() {
             </p>
             <p className="t-hint">This is factual information, not legal advice.</p>
             <div className="btn-row">
-              <a className="btn btn--primary" href={evidenceHref} target="_blank" rel="noreferrer">
-                Get your escalation pack
-              </a>
+              <EvidencePackButton caseId={caseDetail.caseId} audience="tenant" variant="primary" label="Get your escalation pack" />
             </div>
+          </section>
+        )}
+
+        {letters.length > 0 && (
+          <section className="stack-4" aria-labelledby="letters-heading">
+            <h2 className="t-h2" id="letters-heading">
+              {letters.length > 1 ? 'Your written summaries' : 'Your written summary'}
+            </h2>
+            {letters.map((e) => (
+              <LetterView key={e.seq} event={e} audience="tenant" />
+            ))}
           </section>
         )}
 
@@ -374,12 +507,52 @@ export function CaseDetailPage() {
           </h2>
           {verifyPanel}
           <div className="btn-row">
-            <a className="btn btn--secondary" href={evidenceHref} target="_blank" rel="noreferrer">
-              Download evidence pack
-            </a>
+            <EvidencePackButton caseId={caseDetail.caseId} audience="tenant" />
           </div>
         </section>
       </div>
     </main>
+  );
+}
+
+/**
+ * HL-002 "Link a tenant": creates an invite tied to this staff-logged case.
+ * When the tenant redeems it, they see this case and its full timeline. The
+ * code is shown once, here, to give to the tenant (it is never stored).
+ */
+function LinkTenantPanel({ orgId, propertyId, caseId, onLinked }: { orgId: string; propertyId: string; caseId: string; onLinked: () => void }) {
+  const [code, setCode] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  async function create(): Promise<void> {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const res = await api.post<{ code: string }>(`/orgs/${orgId}/properties/${propertyId}/invites`, { caseId });
+      setCode(res.code);
+      onLinked();
+    } catch (err) {
+      setError(err instanceof ApiError ? String(err.message) : 'Could not create the invite');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="card stack-3">
+      <h2 className="panel-title">Link a tenant</h2>
+      <p className="s-meta">Give the tenant an invite code so they can follow this case, and its full history, in the app.</p>
+      {code ? (
+        <p className="t-body">
+          Invite code: <strong className="mono">{code}</strong>
+          <br />
+          <span className="s-meta">Copy it now: it is not shown again. It expires in 90 days.</span>
+        </p>
+      ) : (
+        <button type="button" className="btn btn--secondary" aria-busy={busy} disabled={busy} onClick={() => void create()}>
+          {busy ? 'Creating…' : 'Create invite for this case'}
+        </button>
+      )}
+      {error && <p className="error-message">{error}</p>}
+    </div>
   );
 }

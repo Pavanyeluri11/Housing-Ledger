@@ -4,10 +4,10 @@
  * same org/ownership resolution as get-case.ts.
  */
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
-import { requireAuthContext, UnauthenticatedError, ForbiddenError } from '../auth/context.js';
+import { requireAuthContext, UnauthenticatedError, ForbiddenError, ReadOnlyRoleError } from '../auth/context.js';
 import { loadAllEvents } from '../db/case-store.js';
 import { findCaseForCaller } from './get-case.js';
-import { notFound, ok, serverError, unauthenticated } from '../http/responses.js';
+import { notFound, ok, serverError, unauthenticated, readOnly } from '../http/responses.js';
 
 export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<APIGatewayProxyStructuredResultV2> {
   try {
@@ -33,6 +33,7 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
     });
   } catch (err) {
     if (err instanceof UnauthenticatedError) return unauthenticated(err.message);
+    if (err instanceof ReadOnlyRoleError) return readOnly();
     if (err instanceof ForbiddenError) return notFound('case not found');
     return serverError(err);
   }

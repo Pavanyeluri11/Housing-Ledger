@@ -4,10 +4,10 @@
  * "row-level validation errors"); otherwise a single-property add.
  */
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
-import { requireAuthContext, requireMembership, UnauthenticatedError, ForbiddenError } from '../auth/context.js';
+import { requireAuthContext, requireMembership, UnauthenticatedError, ForbiddenError, ReadOnlyRoleError } from '../auth/context.js';
 import { getMembership } from '../db/org-store.js';
 import { addProperty, addPropertiesBulk, PropertyValidationError } from '../db/property-store.js';
-import { badRequest, created, serverError, unauthenticated } from '../http/responses.js';
+import { badRequest, created, serverError, unauthenticated, readOnly } from '../http/responses.js';
 
 interface SinglePropertyBody {
   readonly addressLines: readonly string[];
@@ -45,6 +45,7 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
     return created({ propertyId: property.property_id, postcode: property.postcode });
   } catch (err) {
     if (err instanceof UnauthenticatedError) return unauthenticated(err.message);
+    if (err instanceof ReadOnlyRoleError) return readOnly();
     if (err instanceof ForbiddenError) return badRequest(err.message);
     if (err instanceof PropertyValidationError) return badRequest('validation failed', { errors: err.rowErrors });
     if (err instanceof SyntaxError) return badRequest('request body is not valid JSON');

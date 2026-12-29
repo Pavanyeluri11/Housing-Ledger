@@ -13,7 +13,7 @@ import { EmergencyBanner } from '../components/EmergencyBanner';
 import { Field, Checkbox, ErrorSummary, Stepper } from '../components/Field';
 import { IconCamera } from '../components/Icons';
 import { HazardIcon } from '../components/HazardIcon';
-import { HAZARD_LABELS, EMERGENCY_HAZARDS, type HazardType } from '../lib/types';
+import type { HazardCategory } from '../lib/types';
 
 type WizardStep = 'hazard' | 'details' | 'photos' | 'review';
 const STEP_ORDER: WizardStep[] = ['hazard', 'details', 'photos', 'review'];
@@ -24,15 +24,33 @@ const STEP_NAMES: Record<WizardStep, string> = {
   review: 'Check your report',
 };
 
-const HAZARD_HINTS: Record<HazardType, string> = {
-  damp_mould: 'Black spots, a musty smell, peeling paint or wet walls',
-  gas_smell: 'A smell of gas, or your carbon monoxide alarm has gone off',
-  electrical_danger: 'Sparking sockets, burning smells or exposed wires',
-  no_heating_hot_water: 'Your boiler or heating has stopped working',
-  water_leak: 'Water coming through a ceiling, wall or pipe',
-  structural_danger: 'Cracks, a sagging ceiling, or something about to fall',
-  other_emergency: 'Something else that could hurt someone',
-};
+/**
+ * HL-001: tenants choose a plain-English option. Each option maps to a
+ * hazard category plus the tenant's "I think this is an emergency" flag
+ * (DECISIONS.md D11). Staff still decide the real classification.
+ */
+interface HazardOption {
+  readonly id: string;
+  readonly title: string;
+  readonly hint: string;
+  readonly category: HazardCategory;
+  readonly emergency: boolean;
+}
+
+const HAZARD_OPTIONS: readonly HazardOption[] = [
+  { id: 'damp_mould', title: 'Damp and mould', hint: 'Black spots, a musty smell, peeling paint or wet walls', category: 'damp_mould', emergency: false },
+  { id: 'water_leak', title: 'Water leak', hint: 'Water coming through a ceiling, wall or pipe', category: 'damp_mould', emergency: true },
+  { id: 'gas_smell', title: 'Gas smell', hint: 'A smell of gas, or your carbon monoxide alarm has gone off', category: 'fire_explosion', emergency: true },
+  { id: 'fire_risk', title: 'Fire safety problem', hint: 'A broken smoke alarm or fire door, or something that could catch fire', category: 'fire_explosion', emergency: false },
+  { id: 'electrical_danger', title: 'Electrical danger', hint: 'Sparking sockets, burning smells or exposed wires', category: 'electrical', emergency: true },
+  { id: 'no_heating', title: 'No heating or hot water', hint: 'Your boiler or heating has stopped working', category: 'excess_cold', emergency: true },
+  { id: 'too_cold', title: 'Home is too cold', hint: 'Draughts, broken windows or heating that cannot keep the home warm', category: 'excess_cold', emergency: false },
+  { id: 'too_hot', title: 'Home is too hot', hint: 'Rooms that overheat and you cannot cool them down', category: 'excess_heat', emergency: false },
+  { id: 'falls', title: 'Risk of a fall', hint: 'Broken stairs, loose handrails, uneven floors or unsafe windows', category: 'falls', emergency: false },
+  { id: 'structural_danger', title: 'Structural danger', hint: 'Cracks, a sagging ceiling, or something about to fall', category: 'structural_collapse', emergency: true },
+  { id: 'hygiene', title: 'Pests, rubbish or drains', hint: 'Mice, rats or insects, blocked drains, or nowhere safe to keep rubbish', category: 'domestic_hygiene', emergency: false },
+  { id: 'other_emergency', title: 'Other emergency', hint: 'Something else that could hurt someone', category: 'other_hhsrs', emergency: true },
+];
 
 const ROOMS = ['Bedroom', 'Bathroom', 'Kitchen', 'Living room', 'Hallway', 'Other'];
 const DURATIONS = ['Less than a week', '1-4 weeks', '1-6 months', 'More than 6 months'];
@@ -62,7 +80,8 @@ export function ReportWizardPage() {
   const needsRepairsEmail = destinationLoaded && !destination.orgId && !destination.unlinkedRepairsEmail;
   const navigate = useNavigate();
   const [step, setStep] = useState<WizardStep>('hazard');
-  const [hazardType, setHazardType] = useState<HazardType | undefined>();
+  const [hazardOptionId, setHazardOptionId] = useState<string | undefined>();
+  const hazardOption = HAZARD_OPTIONS.find((o) => o.id === hazardOptionId);
   const [room, setRoom] = useState('');
   const [areaSize, setAreaSize] = useState('');
   const [duration, setDuration] = useState('');
@@ -76,7 +95,7 @@ export function ReportWizardPage() {
   const [formError, setFormError] = useState<string | undefined>();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
-  const isEmergency = hazardType ? EMERGENCY_HAZARDS.has(hazardType) : false;
+  const isEmergency = hazardOption?.emergency ?? false;
   const stepIndex = STEP_ORDER.indexOf(step) + 1;
 
   useEffect(() => {
@@ -157,7 +176,7 @@ export function ReportWizardPage() {
 
   function submitHazard(e: FormEvent): void {
     e.preventDefault();
-    if (!hazardType) {
+    if (!hazardOption) {
       setErrors({ hazard: 'Choose the problem that best describes it' });
       return;
     }
@@ -174,7 +193,7 @@ export function ReportWizardPage() {
   }
 
   async function handleSubmit(): Promise<void> {
-    if (!hazardType) return;
+    if (!hazardOption) return;
     if (!destinationLoaded) {
       setFormError('Still checking where to send your report. Please try again in a moment.');
       return;
@@ -192,7 +211,8 @@ export function ReportWizardPage() {
     setFormError(undefined);
     try {
       const result = await api.post<{ caseId: string }>('/cases', {
-        hazardType,
+        hazardCategory: hazardOption.category,
+        reportedAsEmergency: hazardOption.emergency,
         ...(orgId ? { orgId } : { unlinkedRepairsEmail }),
         room,
         ...(areaSize.trim() ? { areaSize: areaSize.trim() } : {}),
@@ -250,26 +270,26 @@ export function ReportWizardPage() {
               </p>
             )}
             <div className="field__control choice-grid">
-              {(Object.keys(HAZARD_LABELS) as HazardType[]).map((hazard) => (
-                <label key={hazard} className="choice">
+              {HAZARD_OPTIONS.map((option) => (
+                <label key={option.id} className="choice">
                   <input
                     type="radio"
                     name="hazard"
                     className="visually-hidden"
-                    checked={hazardType === hazard}
+                    checked={hazardOptionId === option.id}
                     onChange={() => {
-                      setHazardType(hazard);
+                      setHazardOptionId(option.id);
                       setErrors({});
                     }}
                   />
                   <span className="choice__radio" aria-hidden="true" />
-                  <HazardIcon hazard={hazard} />
+                  <HazardIcon category={option.category} emergency={option.emergency} />
                   <span>
                     <span className="choice__title">
-                      {HAZARD_LABELS[hazard]}
-                      {EMERGENCY_HAZARDS.has(hazard) && <span className="choice__tag">Emergency</span>}
+                      {option.title}
+                      {option.emergency && <span className="choice__tag">Emergency</span>}
                     </span>
-                    <span className="choice__hint">{HAZARD_HINTS[hazard]}</span>
+                    <span className="choice__hint">{option.hint}</span>
                   </span>
                 </label>
               ))}
@@ -501,7 +521,7 @@ export function ReportWizardPage() {
         <dl className="summary-list">
           <div className="summary-list__row">
             <dt className="summary-list__key">Problem</dt>
-            <dd className="summary-list__value">{hazardType && HAZARD_LABELS[hazardType]}</dd>
+            <dd className="summary-list__value">{hazardOption?.title}</dd>
             <dd>{changeLink('hazard', 'problem')}</dd>
           </div>
           <div className="summary-list__row">

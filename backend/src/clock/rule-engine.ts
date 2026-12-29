@@ -14,27 +14,35 @@ import type {
   CaseClassification,
   Deadline,
   DeadlineStatus,
+  HazardCategory,
   HazardType,
   Rule,
   RuleSet,
 } from '../domain/types.js';
+import { awarenessAtOf, effectiveAtOf, hazardCategoryOf, OPENING_EVENT_TYPES } from '../domain/types.js';
 import type { HolidaySet } from './bank-holidays.js';
 import { addWorkingDaysSkippingHolidays, nextWorkingDayAfter } from './bank-holidays.js';
-import { toLondonDate, londonEndOfDayUtc } from './london-time.js';
+import { toLondonDate, londonEndOfDayUtc, type DateParts } from './london-time.js';
 
 /** Extracted, denormalised facts about a case read off its event log — everything a Rule needs to decide applicability and find its start event. */
 interface CaseFacts {
+  /** Legacy (Phase 1 era) hazard value, if the case recorded one. */
   readonly hazardType: HazardType | undefined;
+  /** HL-001 category: recorded on new cases, mapped from hazardType on old ones. */
+  readonly hazardCategory: HazardCategory | undefined;
   readonly classification: CaseClassification | undefined;
   /** seq -> event, for every event type that can start or complete a rule's clock. */
   readonly eventsByType: ReadonlyMap<CaseEventType, CaseEvent>;
   readonly awarenessAt: string | undefined;
   readonly awarenessSeq: number | undefined;
+  /** Every event, by seq (HL-005 per-cycle rules need all occurrences, not just the first). */
+  readonly allEvents: readonly CaseEvent[];
 }
 
 function extractCaseFacts(events: readonly CaseEvent[]): CaseFacts {
   const eventsByType = new Map<CaseEventType, CaseEvent>();
   let hazardType: HazardType | undefined;
+  let hazardCategory: HazardCategory | undefined;
   let classification: CaseClassification | undefined;
   let awarenessAt: string | undefined;
   let awarenessSeq: number | undefined;
@@ -45,25 +53,62 @@ function extractCaseFacts(events: readonly CaseEvent[]): CaseFacts {
     if (!eventsByType.has(event.event_type)) {
       eventsByType.set(event.event_type, event);
     }
-    if (event.event_type === 'submitted' && awarenessAt === undefined) {
-      awarenessAt = event.at;
+    // The opening event: a tenant `submitted` or a staff-logged
+    // `case_opened` (HL-002). For `case_opened`, awareness is the
+    // staff-entered time in the payload, not the (later) entry time.
+    if (OPENING_EVENT_TYPES.has(event.event_type) && awarenessAt === undefined) {
+      awarenessAt = awarenessAtOf(event);
       awarenessSeq = event.seq;
       const payloadHazard = event.payload['hazard_type'];
       if (typeof payloadHazard === 'string') hazardType = payloadHazard as HazardType;
+      hazardCategory = hazardCategoryOf(event.payload['hazard_category'], payloadHazard);
     }
-    if (event.event_type === 'classified' && classification === undefined) {
+    // The classification in force is the LATEST one (HL-015): a
+    // `reclassified` event overrides the original `classified` event. Clocks
+    // keyed on awareness still count from the original report.
+    if (event.event_type === 'classified') {
       const payloadClassification = event.payload['classification'];
       if (typeof payloadClassification === 'string') {
         classification = payloadClassification as CaseClassification;
       }
     }
+    if (event.event_type === 'reclassified') {
+      const to = event.payload['to'];
+      if (typeof to === 'string') classification = to as CaseClassification;
+    }
   }
 
-  return { hazardType, classification, eventsByType, awarenessAt, awarenessSeq };
+  return { hazardType, hazardCategory, classification, eventsByType, awarenessAt, awarenessSeq, allEvents: events };
 }
 
-function ruleApplies(rule: Rule, facts: CaseFacts): boolean {
-  if (rule.appliesToHazards && (!facts.hazardType || !rule.appliesToHazards.includes(facts.hazardType))) {
+function ruleApplies(rule: Rule, ruleSet: RuleSet, facts: CaseFacts): boolean {
+  if (rule.appliesToHazards) {
+    // Old cases match on their legacy hazard value. New cases have no legacy
+    // value, so they match on their category (only `damp_mould` is spelled
+    // the same in both vocabularies, which is what Phase 1 needs).
+    const hazard: string | undefined = facts.hazardType ?? facts.hazardCategory;
+    if (!hazard || !(rule.appliesToHazards as readonly string[]).includes(hazard)) return false;
+  }
+  if (rule.appliesToCategories) {
+    if (!facts.hazardCategory || !rule.appliesToCategories.includes(facts.hazardCategory)) return false;
+  }
+  if (rule.notForClassifications && facts.classification && rule.notForClassifications.includes(facts.classification)) {
+    return false;
+  }
+  if (rule.onlyIfEvent && !facts.eventsByType.has(rule.onlyIfEvent)) {
+    return false;
+  }
+  if (rule.waivedBy && facts.eventsByType.get(rule.waivedBy.event)?.payload[rule.waivedBy.payloadFlag] === true) {
+    return false;
+  }
+  // Phase 2: a category outside the "significant" list (other_hhsrs) has
+  // statutory duties only as an emergency.
+  if (
+    ruleSet.significantCategories &&
+    facts.classification === 'significant' &&
+    !rule.isProductTarget &&
+    (!facts.hazardCategory || !ruleSet.significantCategories.includes(facts.hazardCategory))
+  ) {
     return false;
   }
   if (rule.appliesToClassifications) {
@@ -92,9 +137,19 @@ function findStartEvent(rule: Rule, facts: CaseFacts): { at: string; seq: number
   return { at: startEvent.at, seq: startEvent.seq };
 }
 
+function addCalendarDays(date: DateParts, days: number): DateParts {
+  const d = new Date(Date.UTC(date.year, date.month - 1, date.day + days));
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+}
+
 function computeDueAt(rule: Rule, startAt: Date, holidays: HolidaySet): Date {
   if (rule.unit === 'calendar_hours') {
     return new Date(startAt.getTime() + rule.duration * 60 * 60 * 1000);
+  }
+  if (rule.unit === 'calendar_days') {
+    // The start instant's London date is day 0; due 23:59:59 Europe/London
+    // on day N (HL-001 12-week backstop: 84 calendar days).
+    return londonEndOfDayUtc(addCalendarDays(toLondonDate(startAt), rule.duration));
   }
   // working_days: PRD section 6 default convention — counting starts on the
   // NEXT working day after the start instant's calendar date, and the
@@ -111,7 +166,43 @@ function computeDueAt(rule: Rule, startAt: Date, holidays: HolidaySet): Date {
   return londonEndOfDayUtc(dueDate);
 }
 
-function computeStatus(dueAt: Date, completedAt: Date | undefined, now: Date): DeadlineStatus {
+function completionTypes(rule: Rule): readonly CaseEventType[] {
+  return typeof rule.completedByEvent === 'string' ? [rule.completedByEvent] : rule.completedByEvent;
+}
+
+/** Earliest effective time among `events` (a summary counts when GIVEN: effectiveAtOf). */
+function earliestOf(events: readonly CaseEvent[]): Date | undefined {
+  let earliest: Date | undefined;
+  for (const event of events) {
+    const at = new Date(effectiveAtOf(event));
+    if (earliest === undefined || at.getTime() < earliest.getTime()) earliest = at;
+  }
+  return earliest;
+}
+
+function earliestCompletion(rule: Rule, facts: CaseFacts): Date | undefined {
+  return earliestOf(completionTypes(rule).flatMap((type) => {
+    const event = facts.eventsByType.get(type);
+    return event ? [event] : [];
+  }));
+}
+
+/**
+ * HL-005: the events that belong to one cycle (e.g. one investigation). An
+ * event names its cycle with `payload.investigationSeq`; one that doesn't
+ * belongs to the cycle it was logged in (after this start, before the next).
+ */
+function eventsInCycle(all: readonly CaseEvent[], types: readonly CaseEventType[], startSeq: number, nextStartSeq: number | undefined): CaseEvent[] {
+  return all.filter((e) => {
+    if (!types.includes(e.event_type)) return false;
+    const named = e.payload['investigationSeq'];
+    if (typeof named === 'number') return named === startSeq;
+    return e.seq > startSeq && (nextStartSeq === undefined || e.seq < nextStartSeq);
+  });
+}
+
+function computeStatus(dueAt: Date, completedAt: Date | undefined, now: Date, notRequired = false): DeadlineStatus {
+  if (notRequired) return 'not_required';
   if (completedAt !== undefined) {
     return completedAt.getTime() <= dueAt.getTime() ? 'met' : 'breached';
   }
@@ -142,26 +233,54 @@ export function computeDeadlines(
 
   const deadlines: Deadline[] = [];
 
+  const push = (rule: Rule, ruleId: string, start: { at: string; seq: number }, dueAt: Date, status: DeadlineStatus, completedAt: Date | undefined) => {
+    deadlines.push({
+      case_id: caseId,
+      rule_id: ruleId,
+      description: rule.description,
+      due_at: dueAt.toISOString(),
+      status,
+      // HL-008: the evidence pack's duty table shows "done at" from here, not from a second calculation.
+      ...(completedAt !== undefined && status !== 'not_required' ? { completed_at: completedAt.toISOString() } : {}),
+      isProductTarget: rule.isProductTarget ?? false,
+      startedBySeq: start.seq,
+      startedAt: new Date(start.at).toISOString(),
+      ...(rule.source_url ? { source_url: rule.source_url } : {}),
+      ...(rule.source_section ? { source_section: rule.source_section } : {}),
+      ...(rule.needsLegalConfirmation ? { needsLegalConfirmation: true } : {}),
+    });
+  };
+
   for (const rule of ruleSet.rules) {
-    if (!ruleApplies(rule, facts)) continue;
+    if (!ruleApplies(rule, ruleSet, facts)) continue;
+
+    // HL-005: one deadline per occurrence of the start event (a written
+    // summary after EACH investigation). The first cycle keeps the plain
+    // rule_id, so a single-investigation case looks exactly as before.
+    if (rule.perCycle && rule.starts_on_event !== 'awareness') {
+      const starts = sorted.filter((e) => e.event_type === rule.starts_on_event);
+      starts.forEach((startEvent, i) => {
+        const nextSeq = starts[i + 1]?.seq;
+        const start = { at: startEvent.at, seq: startEvent.seq };
+        const dueAt = computeDueAt(rule, new Date(start.at), holidays);
+        const completedAt = earliestOf(eventsInCycle(sorted, completionTypes(rule), start.seq, nextSeq));
+        const notRequired = rule.notRequiredByEvent
+          ? eventsInCycle(sorted, [rule.notRequiredByEvent], start.seq, nextSeq).length > 0
+          : false;
+        const status = computeStatus(dueAt, completedAt, now, notRequired);
+        if (i === 0) push(rule, rule.rule_id, start, dueAt, status, completedAt);
+        else push({ ...rule, description: `${rule.description} (investigation ${i + 1})` }, `${rule.rule_id}__${start.seq}`, start, dueAt, status, completedAt);
+      });
+      continue;
+    }
 
     const start = findStartEvent(rule, facts);
     if (!start) continue; // clock hasn't started yet
 
     const dueAt = computeDueAt(rule, new Date(start.at), holidays);
-    const completionEvent = facts.eventsByType.get(rule.completedByEvent);
-    const completedAt = completionEvent ? new Date(completionEvent.at) : undefined;
-    const status = computeStatus(dueAt, completedAt, now);
-
-    deadlines.push({
-      case_id: caseId,
-      rule_id: rule.rule_id,
-      description: rule.description,
-      due_at: dueAt.toISOString(),
-      status,
-      isProductTarget: rule.isProductTarget ?? false,
-      startedBySeq: start.seq,
-    });
+    const completedAt = earliestCompletion(rule, facts);
+    const notRequired = rule.notRequiredByEvent ? facts.eventsByType.has(rule.notRequiredByEvent) : false;
+    push(rule, rule.rule_id, start, dueAt, computeStatus(dueAt, completedAt, now, notRequired), completedAt);
   }
 
   return deadlines;

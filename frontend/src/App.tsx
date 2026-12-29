@@ -10,7 +10,11 @@ import { TenantStartPage } from './pages/TenantStartPage';
 import { LandlordStartPage } from './pages/LandlordStartPage';
 import { ReportWizardPage } from './pages/ReportWizardPage';
 import { CaseListPage } from './pages/CaseListPage';
+import { PropertiesPage } from './pages/PropertiesPage';
+import { StaffLogReportPage } from './pages/StaffLogReportPage';
 import { CaseDetailPage } from './pages/CaseDetailPage';
+import { StaffPage } from './pages/StaffPage';
+import { api } from './lib/api';
 import { isSignedIn, getActivePersona, signOut, type Persona } from './lib/auth';
 import { clearTenantCaseContext } from './lib/tenant-context';
 
@@ -117,6 +121,30 @@ export function App() {
           }
         />
         <Route
+          path="/landlord/properties"
+          element={
+            <RequirePersona persona="landlord">
+              <DashboardRoute page="properties" />
+            </RequirePersona>
+          }
+        />
+        <Route
+          path="/landlord/log-report"
+          element={
+            <RequirePersona persona="landlord">
+              <DashboardRoute page="log-report" />
+            </RequirePersona>
+          }
+        />
+        <Route
+          path="/landlord/staff"
+          element={
+            <RequirePersona persona="landlord">
+              <DashboardRoute page="staff" />
+            </RequirePersona>
+          }
+        />
+        <Route
           path="/cases"
           element={
             <RequirePersona persona="tenant">
@@ -131,13 +159,38 @@ export function App() {
   );
 }
 
-function DashboardRoute() {
+function DashboardRoute({ page = 'cases' }: { page?: 'cases' | 'properties' | 'log-report' | 'staff' }) {
   // URL param wins; otherwise fall back to the org this browser created or
   // last used (set by LandlordStartPage), so a returning admin lands on a
   // populated queue rather than an empty one.
   const fromUrl = new URLSearchParams(window.location.search).get('orgId');
-  const orgId = fromUrl ?? localStorage.getItem('hl_landlord_org_id') ?? undefined;
+  const saved = fromUrl ?? localStorage.getItem('hl_landlord_org_id') ?? undefined;
   if (fromUrl) localStorage.setItem('hl_landlord_org_id', fromUrl);
+  // HL-007: an invited member has no saved org on this browser; look up their memberships.
+  const [lookedUp, setLookedUp] = useState<string | undefined>();
+  const [lookupDone, setLookupDone] = useState(Boolean(saved));
+  useEffect(() => {
+    if (saved) return;
+    api
+      .get<{ orgs: Array<{ orgId: string }> }>('/me/orgs')
+      .then((r) => {
+        const first = r.orgs[0]?.orgId;
+        if (first) {
+          localStorage.setItem('hl_landlord_org_id', first);
+          setLookedUp(first);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => setLookupDone(true));
+  }, [saved]);
+  const orgId = saved ?? lookedUp;
+  if (!orgId && !lookupDone) {
+    return (
+      <main className="page page--narrow">
+        <p className="loading">Loading…</p>
+      </main>
+    );
+  }
   if (!orgId) {
     return (
       <main className="page page--narrow">
@@ -153,5 +206,7 @@ function DashboardRoute() {
       </main>
     );
   }
-  return <CaseListPage orgId={orgId} />;
+  if (page === 'log-report') return <StaffLogReportPage orgId={orgId} />;
+  if (page === 'staff') return <StaffPage orgId={orgId} />;
+  return page === 'properties' ? <PropertiesPage orgId={orgId} /> : <CaseListPage orgId={orgId} />;
 }

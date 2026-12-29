@@ -160,7 +160,7 @@ describe('case state machine', () => {
       'deadline_breached', 'deadline_warning_sent', 'email_delivered',
       'escalation_pack_generated', 'evidence_pack_exported', 'invite_created',
       'invite_revoked', 'invite_redeemed', 'organisation_created', 'property_added',
-      'staff_invited', 'draft_saved',
+      'staff_invited', 'draft_saved', 'complaint_linked',
     ] as const;
     for (const eventType of informational) {
       expect(TRANSITION_EVENT_TYPES.has(eventType)).toBe(false);
@@ -178,5 +178,26 @@ describe('case state machine', () => {
     for (const state of openStates) {
       expect(isOpenState(state)).toBe(true);
     }
+  });
+
+  describe('HL-001 Phase 2 events', () => {
+    it('investigated -> made_safe directly when the summary is exempt (HL-005 minimum)', () => {
+      expect(applyEvent('investigated', 'made_safe', { summary_exempt: true })).toEqual({ ok: true, nextState: 'made_safe', isTransition: true });
+    });
+    it('rejects investigated -> made_safe without the exemption flag', () => {
+      expect(applyEvent('investigated', 'made_safe', {}).ok).toBe(false);
+    });
+    it('made_safe -> spw_completed -> resolved; further_works_done still works as its alias', () => {
+      expect(applyEvent('made_safe', 'spw_completed', {})).toEqual({ ok: true, nextState: 'resolved', isTransition: true });
+      expect(applyEvent('made_safe', 'further_works_done', {})).toEqual({ ok: true, nextState: 'resolved', isTransition: true });
+    });
+    it('rejects spw_completed before made_safe', () => {
+      expect(applyEvent('investigated', 'spw_completed', {}).ok).toBe(false);
+    });
+    it('spw_begun and spw_steps_taken are informational and never change state', () => {
+      for (const type of ['spw_begun', 'spw_steps_taken'] as const) {
+        expect(applyEvent('investigated', type, {})).toEqual({ ok: true, nextState: 'investigated', isTransition: false });
+      }
+    });
   });
 });

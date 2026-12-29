@@ -10,6 +10,7 @@ export default defineConfig({
       // or db/s3-client.ts (which fail fast if these are unset in real use).
       TABLE_NAME: 'test-table',
       UPLOAD_BUCKET: 'test-bucket',
+      ANCHOR_BUCKET: 'test-anchor-bucket',
       // Dummy static credentials + region: aws-sdk-client-mock intercepts
       // calls below the credential-resolution layer, so without these the
       // SDK still attempts its real default credential provider chain

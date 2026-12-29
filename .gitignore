@@ -22,7 +22,8 @@ __pycache__/
 !.env.example
 
 # Local tooling config (machine-specific paths)
-.claude/
+.claude/*
+!.claude/agents/
 .mcp.json
 cdk.context.json
 cdk-outputs.json

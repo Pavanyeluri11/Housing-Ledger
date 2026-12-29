@@ -29,7 +29,7 @@ import { caseEventPk, caseEventSk, caseGsi1PkOpenByOrg, caseGsi1SkByDueDate, cas
 import type { CaseEventRecord, CaseRecord } from './records.js';
 import { applyEvent, isOpenState } from '../state-machine/case-state-machine.js';
 import { computeEventHash, GENESIS_HASH } from '../ledger/hash-chain.js';
-import type { ActorRole, CaseEventType } from '../domain/types.js';
+import type { ActorRole, CaseClassification, CaseEventType } from '../domain/types.js';
 import { computeDeadlines } from '../clock/rule-engine.js';
 import { AWAAB_PHASE_1_RULE_SET } from '../clock/rule-sets/awaab-phase-1.js';
 import type { HolidaySet } from '../clock/bank-holidays.js';
@@ -59,6 +59,47 @@ async function loadChainTail(caseId: string): Promise<{ nextSeq: number; prevHas
   const tail = result.Items?.[0] as CaseEventRecord | undefined;
   if (!tail) return { nextSeq: 0, prevHash: GENESIS_HASH };
   return { nextSeq: tail.seq + 1, prevHash: tail.hash };
+}
+
+/**
+ * Read-only: the case's current chain tail (highest seq and its stored
+ * hash), or `undefined` if the case has no ledger events at all yet.
+ * Exported for HL-009's daily anchor sweep (`handlers/daily-anchor-sweep.ts`),
+ * which only ever READS case hashes — `appendCaseEvent` above remains the
+ * only function that writes ledger events.
+ */
+export async function loadCaseChainTailHash(caseId: string): Promise<{ readonly tailSeq: number; readonly tailHash: string } | undefined> {
+  const { nextSeq, prevHash } = await loadChainTail(caseId);
+  if (nextSeq === 0 && prevHash === GENESIS_HASH) return undefined;
+  return { tailSeq: nextSeq - 1, tailHash: prevHash };
+}
+
+/**
+ * All case ids held under an org's partition — linked and staff-logged
+ * cases only (unlinked tenant cases live under `USER#<id>`, outside any
+ * org, and are out of scope for the per-org anchor). Read-only, for
+ * HL-009's daily anchor sweep. `CASE#` is an unambiguous SK prefix within
+ * an org's partition: `PROPERTY#`, `MEMBERSHIP#` and `ORG#META` are the
+ * only other SK prefixes/values an org partition holds (`db/keys.ts`).
+ */
+export async function listCaseIdsForOrg(orgId: string): Promise<string[]> {
+  const caseIds: string[] = [];
+  let exclusiveStartKey: Record<string, unknown> | undefined;
+  do {
+    const result = await ddb.send(
+      new QueryCommand({
+        TableName: TABLE_NAME,
+        KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+        ExpressionAttributeValues: { ':pk': casePkByOrg(orgId), ':prefix': 'CASE#' },
+        ExclusiveStartKey: exclusiveStartKey,
+      }),
+    );
+    for (const item of (result.Items as CaseRecord[] | undefined) ?? []) {
+      caseIds.push(item.case_id);
+    }
+    exclusiveStartKey = result.LastEvaluatedKey;
+  } while (exclusiveStartKey);
+  return caseIds;
 }
 
 export interface AppendEventInput {
@@ -127,7 +168,22 @@ export async function appendCaseEvent(input: AppendEventInput): Promise<AppendEv
     const { GSI1PK: _oldGsi1Pk, GSI1SK: _oldGsi1Sk, ...caseWithoutGsi1 } = caseRecord;
     void _oldGsi1Pk;
     void _oldGsi1Sk;
-    const base = { ...caseWithoutGsi1, state: nextState, updated_at: nowIso };
+    // Cached classification follows the latest classified/reclassified event (HL-015).
+    const rawClassification =
+      input.eventType === 'classified' ? input.payload['classification'] : input.eventType === 'reclassified' ? input.payload['to'] : undefined;
+    const newClassification: CaseClassification | undefined =
+      rawClassification === 'emergency' || rawClassification === 'significant' || rawClassification === 'not_significant'
+        ? rawClassification
+        : undefined;
+    // HL-007: the cached owner follows the latest case_owner_assigned event.
+    const newAssignee = input.eventType === 'case_owner_assigned' ? input.payload['assignee_user_id'] : undefined;
+    const base = {
+      ...caseWithoutGsi1,
+      state: nextState,
+      ...(newClassification ? { classification: newClassification } : {}),
+      ...(typeof newAssignee === 'string' && newAssignee ? { assignee_user_id: newAssignee, assigned_at: input.at } : {}),
+      updated_at: nowIso,
+    };
 
     const updatedCaseRecord: CaseRecord =
       input.orgId && isOpenState(nextState)
