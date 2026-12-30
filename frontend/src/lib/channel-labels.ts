@@ -12,7 +12,7 @@ export const CHANNEL_LABELS: Record<string, string> = {
   in_person_staff: 'In person (staff)',
   contractor: 'Contractor',
   third_party_rep: 'Advocate or representative',
-  letter_of_claim: 'Letter of claim',
+  letter_of_claim: "Solicitor's letter (letter of claim)",
   ombudsman_or_regulator: 'Ombudsman or Regulator',
   other: 'Other',
 };
@@ -47,7 +47,7 @@ export function channelLabel(channel: string | undefined): string {
 
 /** The milestone badge for the opening event. A letter of claim is "Day Zero" ([G1] section 13.3). */
 export function openingMilestone(channel: string | undefined): string {
-  return channel === 'letter_of_claim' ? 'Day Zero: letter of claim received' : 'Landlord now aware';
+  return channel === 'letter_of_claim' ? "Solicitor's letter received: time limits start" : 'Time limits start';
 }
 
 const TIME_FMT = new Intl.DateTimeFormat('en-GB', {
@@ -65,7 +65,7 @@ export function awarenessLines(payload: Record<string, unknown>): string[] {
   const lines: string[] = [];
   const aware = payload['awarenessAt'];
   const entered = payload['enteredAt'];
-  if (typeof aware === 'string') lines.push(`Landlord aware: ${TIME_FMT.format(new Date(aware))}`);
-  if (typeof entered === 'string') lines.push(`Logged in HousingLedger: ${TIME_FMT.format(new Date(entered))}`);
+  if (typeof aware === 'string') lines.push(`Landlord first heard about it: ${TIME_FMT.format(new Date(aware))}`);
+  if (typeof entered === 'string') lines.push(`Recorded in HousingLedger: ${TIME_FMT.format(new Date(entered))}`);
   return lines;
 }

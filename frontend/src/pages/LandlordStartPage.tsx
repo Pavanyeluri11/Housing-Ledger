@@ -278,7 +278,7 @@ export function LandlordStartPage() {
             <h1 className="t-h1">{isSignIn ? 'Sign in' : 'Set up your account'}</h1>
             {!isSignIn && (
               <p className="t-body" style={{ color: 'var(--ink-2)' }}>
-                You'll see every open case with its legal deadline, and record what your team has done.
+                You'll see every open repair and how long you have left on each, and keep a record of what your team has done.
               </p>
             )}
           </div>
@@ -474,7 +474,7 @@ export function LandlordStartPage() {
               <input id={id} className="input" value={orgName} onChange={(e) => setOrgName(e.target.value)} aria-describedby={describedBy} aria-invalid={invalid} />
             )}
           </Field>
-          <Field label="Repairs contact email" hint="Where new reports and deadline warnings are sent." error={errors['repairs']}>
+          <Field label="Repairs contact email" hint="Where new reports, and reminders before a time limit runs out, are sent." error={errors['repairs']}>
             {({ id, describedBy, invalid }) => (
               <input
                 id={id}

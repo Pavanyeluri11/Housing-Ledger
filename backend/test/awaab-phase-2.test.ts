@@ -8,6 +8,7 @@ import { sealEvent, GENESIS_HASH } from '../src/ledger/hash-chain.js';
 import { hazardCategoryOf, LEGACY_HAZARD_TO_CATEGORY } from '../src/domain/types.js';
 import type { CaseEvent, CaseEventInput, CaseEventType, RuleSet } from '../src/domain/types.js';
 import { deadlineKindLabel, ruleSetLabel } from '../../frontend/src/lib/deadline-labels.js';
+import { plainStep } from '../src/domain/plain-steps.js';
 
 const holidays = loadFallbackHolidaySet();
 
@@ -185,13 +186,29 @@ describe('UI deadline labels', () => {
       }
     }
   });
-  it('statutory rules are labelled as legal deadlines; the backstop says it awaits a legal check', () => {
-    expect(deadlineKindLabel({ isProductTarget: false })).toBe('Legal deadline');
-    expect(deadlineKindLabel({ isProductTarget: false, needsLegalConfirmation: true })).toContain('awaiting legal check');
+  it('statutory rules are labelled as set by law; the backstop says a lawyer has not checked it yet', () => {
+    expect(deadlineKindLabel({ isProductTarget: false })).toBe('Set by law');
+    expect(deadlineKindLabel({ isProductTarget: false, needsLegalConfirmation: true })).toContain('not yet checked by a lawyer');
   });
   it('ruleSetLabel names the phase', () => {
-    expect(ruleSetLabel('awaab-phase2-2026-11-30')).toBe('Phase 2 rules');
-    expect(ruleSetLabel('awaab-phase1-2025-10-27')).toBe('Phase 1 rules');
+    expect(ruleSetLabel('awaab-phase2-2026-11-30')).toBe("Awaab's Law, phase 2");
+    expect(ruleSetLabel('awaab-phase1-2025-10-27')).toBe("Awaab's Law, phase 1");
     expect(ruleSetLabel(undefined)).toBeUndefined();
+  });
+});
+
+describe('plain wording for every time limit (D24)', () => {
+  it('every rule in every rule set has a plain name and time, with no legal jargon', () => {
+    for (const rs of ALL_RULE_SETS) {
+      for (const rule of rs.rules) {
+        const step = plainStep(rule.rule_id, rule.description);
+        expect(step.staff, rule.rule_id).not.toBe(rule.description);
+        expect(step.timeAllowed, rule.rule_id).not.toBe('');
+        for (const jargon of [/supplementary/i, /preventative/i, /significant hazard/i, /triage/i, /statutory/i, /investigat/i]) {
+          expect(step.staff, rule.rule_id).not.toMatch(jargon);
+          expect(step.tenant, rule.rule_id).not.toMatch(jargon);
+        }
+      }
+    }
   });
 });

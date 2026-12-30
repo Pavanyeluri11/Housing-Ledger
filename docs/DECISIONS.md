@@ -372,3 +372,58 @@ another OIDC provider the same way.
 
 **Sign-out.** A Google session also ends on the Cognito domain (`/logout`), so a
 shared computer does not sign the next person straight back in.
+
+## D23: The app moves to London (eu-west-2) (HL-006)
+
+**What.** `HousingLedger-dev` now runs in eu-west-2, deployed without the
+`allowNonUkRegion` override, so the UK guard in `infra/bin/app.ts` passes on
+its own. London started empty (owner's choice): no data was copied from
+Sydney, which only ever held fake data. The Sydney stack is removed once the
+owner has checked London.
+
+**Names that had to change.** Bucket names and CloudFront access-control
+names are global, so the London ones carry the region
+(`housingledger-uploads-dev-<account>-eu-west-2`). Sign-in domains are
+`housingledger-tenant-dev-uk` and `housingledger-staff-dev-uk`. Sydney keeps its
+old names so it isn't replaced while it winds down. Once Sydney is gone these
+special cases can be removed.
+
+**AI.** Bedrock uses the `eu.` Haiku 4.5 inference profile, which routes only
+between EU regions (including eu-west-2). There is no UK-only profile. UK GDPR
+treats the EU as adequate, but the DPIA should say that AI requests may be
+processed in an EU region.
+
+**Budgets after advanced features.** Activating advanced features removed the
+account's hard spend limit. The existing budgets count spend after credits,
+which stays at $0 while promotional credit lasts and so would never warn. A
+new account-wide budget, `housingledger-usage-before-credits` (owned by the
+London stack), counts usage before credits and emails at $10 and $25 actual,
+and at $25 forecast, each month. The Bedrock token alarm is unchanged.
+
+## D24: Everyday words on screens, in emails and in the case history PDF
+
+**What.** Owner feedback: too much reads like a legal document. Screens, emails
+and the evidence pack PDF now use everyday words. For example: "time limit"
+not "legal deadline"; "check the problem" not "investigate"; "how serious is
+it" (Emergency / Serious / Not serious) not "classify the hazard"; "letter to
+the tenant" not "written summary"; "work to stop it coming back" not
+"supplementary preventative work"; "first heard about it" not "became aware";
+"Late" not "Overdue"; "case history" not "evidence pack". Countdowns say
+"3 days left" instead of "3d 4h".
+
+**Single source.** `backend/src/domain/plain-steps.ts` gives each time limit
+(by `rule_id`) a plain name for staff and tenants and a plain "time allowed".
+Screens, emails and the PDF all use it, so a step has one name everywhere. A
+test fails if any rule lacks plain wording or uses legal jargon, and another
+checks the PDF text for jargon.
+
+**What did not change.** The rule sets, their precise legal descriptions,
+dates, stored event types and the ledger. The government written-summary
+template keeps its wording, because it is the prescribed letter. "Awaab's Law"
+is still named once where it explains why the time limits exist.
+
+**The PDF** now leads with a one-line explanation, uses a five-column table
+("What they had to do / Time allowed / Due by / Done on / Result", with results
+"Done in time", "Done, but late", "Not done in time", "Not needed", "Not due
+yet"), explains "working days", shows each step's date on its own line, and
+puts any letters after the photos list.

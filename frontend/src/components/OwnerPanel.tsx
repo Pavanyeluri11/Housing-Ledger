@@ -48,7 +48,7 @@ export function OwnerPanel({
       <p style={{ fontWeight: 600 }}>{memberName(staffList, assigneeUserId)}</p>
       {!assigneeUserId && unassignedOverdue && (
         <p className="error-message" role="status">
-          No one has owned this case for more than 1 working day.
+          No one has been in charge of this case for over a working day.
         </p>
       )}
       {error && <p className="error-message">{error}</p>}

@@ -20,7 +20,7 @@ function sizeLabel(bytes: number): string {
 
 export function EvidencePackButton({
   caseId,
-  label = 'Download evidence pack',
+  label = 'Download case history',
   variant = 'secondary',
   block = false,
 }: {
@@ -44,7 +44,7 @@ export function EvidencePackButton({
       setDone(pack);
       window.location.assign(pack.downloadUrl);
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 404 ? "We couldn't find this case." : "We couldn't make the evidence pack. Try again in a minute.");
+      setError(err instanceof ApiError && err.status === 404 ? "We couldn't find this case." : "We couldn't make the case history. Try again in a minute.");
     } finally {
       setBusy(false);
     }

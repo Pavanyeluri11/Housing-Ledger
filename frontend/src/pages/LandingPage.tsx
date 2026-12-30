@@ -62,16 +62,16 @@ function CaseSheet() {
   return (
     <div className="case-sheet">
       <div className="stamp" aria-hidden="true">
-        Legal
+        Repair
         <br />
-        deadline
+        time limits
         <br />
         tracked
       </div>
       <figure className="case-sheet__paper" aria-label="Example case record, with made-up details">
         <div className="case-sheet__head">
           <span>Case HL-20418</span>
-          <span className="status-pill">Investigating</span>
+          <span className="status-pill">Being checked</span>
         </div>
 
         <div className="case-sheet__title">
@@ -92,7 +92,7 @@ function CaseSheet() {
             ))}
           </span>
           <span className="case-sheet__status">
-            <strong>{left ? `On track · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left` : 'Deadline passed'}</strong>
+            <strong>{left ? `On track · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left` : 'Time limit passed'}</strong>
             <span className="case-sheet__clock" aria-hidden="true">
               {pad(d)}d {pad(h)}h {pad(m)}m {pad(s)}s
             </span>
@@ -105,7 +105,7 @@ function CaseSheet() {
             <span className="entry__dot entry__dot--done" aria-hidden="true" />
             <span>
               <span className="entry__text">
-                <strong>Surveyor visited</strong> and logged findings
+                <strong>Surveyor visited</strong> and wrote up what they found
               </span>
             </span>
           </li>
@@ -114,7 +114,7 @@ function CaseSheet() {
             <span className="entry__dot entry__dot--done" aria-hidden="true" />
             <span>
               <span className="entry__text">
-                <strong>Assessed</strong> as a significant hazard
+                <strong>Rated serious</strong>: a risk to health
               </span>
             </span>
           </li>
@@ -145,12 +145,12 @@ export function LandingPage() {
       <main className="landing-page">
         <section className="wrap lp-hero" aria-labelledby="hero-heading">
           <div className="lp-hero__copy">
-            <p className="eyebrow">For social housing in England · Awaab's Law ready</p>
+            <p className="eyebrow">For council and housing association homes in England</p>
             <h1 className="lp-hero__title" id="hero-heading">
               Report a housing problem. Keep a record nobody can <em>quietly change.</em>
             </h1>
             <p className="lp-hero__lead">
-              Tell your landlord about damp, mould or another hazard. Every step is dated and kept, so you always know what's
+              Tell your landlord about damp, mould or anything else unsafe. Every step is dated and kept, so you always know what's
               happened and when.
             </p>
             <div className="lp-ctas">
@@ -183,7 +183,7 @@ export function LandingPage() {
             <div className="lp-persona">
               <span className="mono-label">Landlords</span>
               <h2>I'm a landlord or housing provider</h2>
-              <p>See every open case with its legal deadline, record what you've done, and download the full case history.</p>
+              <p>See every open repair, how long you have left on each one, and keep a full history you can download.</p>
               <Link to="/landlord/start" className="lp-persona__link">
                 Set up your organisation →
               </Link>
@@ -208,8 +208,8 @@ export function LandingPage() {
               <span className="lp-step__n" aria-hidden="true">
                 02
               </span>
-              <h3>The clock starts</h3>
-              <p>Your landlord has fixed legal deadlines under Awaab's Law. You can see each one, and how long is left.</p>
+              <h3>Your landlord has a time limit</h3>
+              <p>The law (Awaab's Law) says how quickly your landlord must check and fix dangerous problems. You can see how long they have.</p>
             </li>
             <li className="lp-step">
               <span className="lp-step__n" aria-hidden="true">
@@ -227,7 +227,7 @@ export function LandingPage() {
               <h2 id="cta-heading">
                 Got damp, mould or a repair that's been <em>ignored?</em>
               </h2>
-              <p>Start a report now. Your landlord's legal deadlines begin the moment they receive it.</p>
+              <p>Start a report now. Your landlord's time limit starts as soon as they get it.</p>
             </div>
             <Link to="/tenant/start" className="btn">
               Report a problem <span aria-hidden="true">→</span>
@@ -244,7 +244,10 @@ export function SiteFooter() {
   return (
     <footer className="site-footer">
       <div className="site-footer__inner">
-        <span>HousingLedger · Test environment with made-up data only</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+          <img src="/logo.svg" alt="HousingLedger" className="site-footer__logo" width="137" height="20" />
+          Test environment with made-up data only
+        </span>
         <span>Factual information, not legal advice</span>
       </div>
     </footer>

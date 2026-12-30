@@ -122,11 +122,12 @@ export const ATTACHMENT_DIR = 'photos-and-documents';
 
 function readMeFirst(input: PackInput): string {
   return [
-    `Evidence pack for case ${input.caseRef}, prepared ${input.generatedAt.slice(0, 10)}.`,
-    'Open timeline.pdf first: it is the whole case in plain English.',
-    `The photos and documents sent in with the case are in the folder "${ATTACHMENT_DIR}".`,
-    'The folder "technical-proof" is only for a lawyer or expert who wants to confirm that nothing was changed.',
-    'You can ignore "technical-proof" if you just want to read the case.',
+    `Case history for case ${input.caseRef}, made on ${input.generatedAt.slice(0, 10)}.`,
+    'Open timeline.pdf first. It tells the whole story of the case in plain English.',
+    input.attachments.length > 0
+      ? `The photos and documents sent in with the case are in the folder "${ATTACHMENT_DIR}".`
+      : `No photos or documents were added to this case, so there is no "${ATTACHMENT_DIR}" folder.`,
+    'You can ignore the folder "technical-proof". It is only for a lawyer or expert who wants to check nothing was changed.',
     '',
   ].join('\n');
 }

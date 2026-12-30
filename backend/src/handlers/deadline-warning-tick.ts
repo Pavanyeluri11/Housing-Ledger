@@ -63,7 +63,7 @@ export async function handler(input: SchedulerInput): Promise<void> {
         input.caseId,
         holidays,
         'deadline_breached',
-        deadlineBreachedEmail(input.caseId, deadline.description, deadline.due_at),
+        deadlineBreachedEmail(input.caseId, deadline.description, deadline.due_at, input.ruleId),
       );
     }
     return;
@@ -95,7 +95,7 @@ export async function handler(input: SchedulerInput): Promise<void> {
       input.caseId,
       holidays,
       'deadline_warning',
-      deadlineWarningEmail(input.caseId, deadline.description, deadline.due_at, expectedFraction),
+      deadlineWarningEmail(input.caseId, deadline.description, deadline.due_at, expectedFraction, input.ruleId),
     );
   }
 }

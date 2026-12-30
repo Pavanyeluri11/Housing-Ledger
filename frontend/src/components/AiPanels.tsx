@@ -101,7 +101,7 @@ export function AiSummaryPanel({ caseId }: { caseId: string }) {
               </ul>
             </div>
           )}
-          <p className="s-meta">The AI describes the report only. It does not assess the hazard; you make that decision.</p>
+          <p className="s-meta">The AI describes the report only. It does not decide how serious it is; you make that decision.</p>
         </div>
       )}
     </section>
@@ -113,7 +113,7 @@ export function InvestigationForm({ busy, onSubmit }: { busy: boolean; onSubmit:
   const [error, setError] = useState<string | undefined>();
   async function submit(): Promise<void> {
     if (!findings.trim()) {
-      setError('Describe what the investigation found. This is used for the written summary.');
+      setError('Describe what you found. This is used in the letter to the tenant.');
       return;
     }
     setError(undefined);
@@ -121,7 +121,7 @@ export function InvestigationForm({ busy, onSubmit }: { busy: boolean; onSubmit:
   }
   return (
     <div className="stack-3">
-      <Field label="Investigation findings" hint="What you found, what you'll do and when. This goes in the tenant's written summary." error={error}>
+      <Field label="What did you find when you checked?" hint="What you found, what you'll do and when. This goes in the letter to the tenant." error={error}>
         {({ id, describedBy, invalid }) => (
           <textarea
             id={id}
@@ -135,7 +135,7 @@ export function InvestigationForm({ busy, onSubmit }: { busy: boolean; onSubmit:
         )}
       </Field>
       <button type="button" className="btn btn--primary" aria-busy={busy} onClick={() => void submit()}>
-        {busy ? 'Saving…' : 'Log investigation'}
+        {busy ? 'Saving…' : 'Save the check'}
       </button>
     </div>
   );
@@ -150,17 +150,17 @@ interface DraftResponse {
 const SECTION_LABELS: Record<FreeTextSection, { label: string; hint: string }> = {
   safety_steps: { label: '2. Safety steps taken', hint: 'Temporary measures already taken, for example sealing an area.' },
   staying_safe: { label: '3. Staying safe during repairs', hint: 'What the household should do while work is done.' },
-  follow_up: { label: '4. Follow-up investigations', hint: 'Any further investigation, and who will do it.' },
-  fixing: { label: '5. Fixing the problem', hint: 'The safety work. Add it as an action below with target dates.' },
-  preventing: { label: '6. Stopping the problem coming back', hint: 'Supplementary preventative work. Add it as an action below.' },
+  follow_up: { label: '4. Any further checks', hint: 'Any more checks needed, and who will do them.' },
+  fixing: { label: '5. Fixing the problem', hint: 'The repairs to make it safe. Add them as an action below, with dates.' },
+  preventing: { label: '6. Stopping the problem coming back', hint: 'Longer-term work so it does not come back. Add it as an action below.' },
   somewhere_else: { label: '7. Somewhere else to stay', hint: 'Only if offered, or if safety work may not be done in time.' },
 };
 
 const ACTION_KIND_LABELS: Record<ActionKind, string> = {
-  temporary_measure: 'Temporary safety measure',
-  follow_up_investigation: 'Follow-up investigation',
-  safety_work: 'Safety work (fixing the problem)',
-  preventative_work: 'Preventative work (stopping it coming back)',
+  temporary_measure: 'Temporary safety step',
+  follow_up_investigation: 'Another check',
+  safety_work: 'Repair to make it safe',
+  preventative_work: 'Work to stop it coming back',
   alternative_accommodation: 'Somewhere else to stay',
 };
 
@@ -257,8 +257,8 @@ export function WrittenSummaryForm({
 
   async function send(): Promise<void> {
     const local: string[] = [];
-    if (!hazardFound) local.push('Say whether the investigation identified a significant or emergency hazard.');
-    if (!finding.trim()) local.push('Write what the investigation found.');
+    if (!hazardFound) local.push('Say whether you found something serious or an emergency.');
+    if (!finding.trim()) local.push('Write what you found.');
     if (actions.length === 0 && !noActionReason.trim()) local.push('Add at least one action with target dates, or say why no action is required.');
     if (!landlordContact.trim()) local.push('Say how the tenant can contact you.');
     const left = findPlaceholders(preview);
@@ -288,27 +288,27 @@ export function WrittenSummaryForm({
   return (
     <div className="stack-3">
       <p className="s-meta">
-        Awaab's Law: give the tenant a written summary within 3 working days of the investigation. It follows the government template. The
-        deadline is met by the date it is given, not the date you record it.
+        Send the tenant a letter within 3 working days of your check, saying what you found and what happens next. This follows the
+        government's template. What counts is the date the tenant gets it, not the date you record it here.
       </p>
       <button type="button" className="btn btn--secondary" aria-busy={drafting} onClick={() => void draftWithAi()}>
         {drafting ? 'Drafting…' : 'Draft sections 2 to 7 with AI'}
       </button>
       {note && <p className="s-meta ai-panel__note">{note}</p>}
 
-      <Field label="1. What we found: did the investigation identify a hazard?">
+      <Field label="1. What we found: is there a problem that puts health or safety at risk?">
         {({ id, describedBy }) => (
           <div className="select-wrap">
             <select id={id} className="select" value={hazardFound} onChange={(e) => setHazardFound(e.target.value as typeof hazardFound)} aria-describedby={describedBy}>
               <option value="">Choose</option>
-              <option value="significant">Yes, a significant hazard</option>
-              <option value="emergency">Yes, an emergency hazard</option>
-              <option value="none">No significant or emergency hazard</option>
+              <option value="significant">Yes, something serious</option>
+              <option value="emergency">Yes, an emergency</option>
+              <option value="none">No, nothing serious or dangerous</option>
             </select>
           </div>
         )}
       </Field>
-      <Field label="What the hazard is, or what was found" hint="In your words. This is never written by the AI.">
+      <Field label="What you found" hint="In your own words. The AI never writes this part.">
         {({ id, describedBy }) => <textarea id={id} className="textarea" rows={3} value={finding} onChange={(e) => setFinding(e.target.value)} aria-describedby={describedBy} />}
       </Field>
 
@@ -354,7 +354,7 @@ export function WrittenSummaryForm({
         </button>
       </fieldset>
 
-      <Field label="8. No further action required: why" hint="Only if no action is needed under Awaab's Law. Give the full reason." optional>
+      <Field label="8. Nothing more to do: why" hint="Only if no more work is needed. Give the full reason." optional>
         {({ id, describedBy }) => <textarea id={id} className="textarea" rows={2} value={noActionReason} onChange={(e) => setNoActionReason(e.target.value)} aria-describedby={describedBy} />}
       </Field>
       <Field label="9. Your complaints process" hint="A sentence on how to complain to you. The Housing Ombudsman and Make Things Right links are added for you." optional>
@@ -364,7 +364,7 @@ export function WrittenSummaryForm({
         {({ id, describedBy }) => <textarea id={id} className="textarea" rows={2} value={landlordContact} onChange={(e) => setLandlordContact(e.target.value)} aria-describedby={describedBy} />}
       </Field>
 
-      <Field label="How was it given?">
+      <Field label="How was it sent?">
         {({ id, describedBy }) => (
           <div className="select-wrap">
             <select id={id} className="select" value={method} onChange={(e) => setMethod(e.target.value)} aria-describedby={describedBy}>
@@ -378,7 +378,7 @@ export function WrittenSummaryForm({
         )}
       </Field>
       <p className="s-meta">Recording it here does not send an email. Give it by the method you choose, then record it.</p>
-      <Field label="When was it given?" hint="Your local time. If more than 1 working day ago, say why below.">
+      <Field label="When was it sent?" hint="Your local time. If it was more than a working day ago, say why below.">
         {({ id, describedBy }) => <input id={id} type="datetime-local" className="input" value={givenAt} max={localNow()} onChange={(e) => setGivenAt(e.target.value)} aria-describedby={describedBy} />}
       </Field>
       <Field label="Why is it being recorded later?" optional>
@@ -398,7 +398,7 @@ export function WrittenSummaryForm({
         </ul>
       )}
       <button type="button" className="btn btn--primary" aria-busy={busy} onClick={() => void send()}>
-        {busy ? 'Saving…' : 'Record written summary as given'}
+        {busy ? 'Saving…' : 'Save: letter sent to the tenant'}
       </button>
     </div>
   );
@@ -420,10 +420,10 @@ export function WorksCompletedNoticeForm({ busy, onSend }: { busy: boolean; onSe
   }
   return (
     <details className="stack-3">
-      <summary className="s-meta">All works completed within 3 working days? Record the notice instead</summary>
+      <summary className="s-meta">All the work already done within 3 working days? Record that instead of a letter</summary>
       <p className="s-meta">
-        Only if both the safety work and the preventative work are recorded as complete within 3 working days of the investigation. You must
-        still tell the tenant the work is done.
+        Only if the repairs to make it safe and the work to stop it coming back were both finished within 3 working days of your check.
+        You must still tell the tenant the work is done.
       </p>
       <Field label="What the tenant was told" error={error}>
         {({ id, describedBy, invalid }) => (

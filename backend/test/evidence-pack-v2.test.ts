@@ -180,7 +180,7 @@ describe('HL-008 evidence pack ZIP', () => {
 });
 
 describe('HL-008 plain-English pack', () => {
-  const BANNED = [/\bSHA/i, /hash/i, /seal/i, /merkle/i, /ledger/i, /\b[0-9a-f]{64}\b/i, /Entry #/i, /[a-z]+_[a-z_]+/];
+  const BANNED = [/\bSHA/i, /hash/i, /seal/i, /merkle/i, /(?<!Housing)ledger/i, /\b[0-9a-f]{64}\b/i, /Entry #/i, /[a-z]+_[a-z_]+/];
 
   it('the PDF text contains no technical words and no 64-character codes', async () => {
     const drawn: string[] = [];
@@ -222,14 +222,14 @@ describe('HL-008 plain-English pack', () => {
     expect(full).toBeGreaterThan(short);
     expect(all.indexOf(letter)).toBeGreaterThan(full);
     const summary = all.slice(short, full);
-    expect(summary).toContain('The investigation found a significant hazard.');
+    expect(summary).toContain('The check found a serious problem: a risk to health or safety.');
     expect(summary).toContain('Repair to make it safe: Treat the damp wall.');
     expect(summary).toContain('Planned to start by 22 Dec 2026 and finish by 29 Dec 2026.');
-    expect(summary).toContain('Given to the tenant by email on 20 Dec 2026, 09:00.');
+    expect(summary).toContain('Sent to the tenant by email on 20 Dec 2026, 09:00.');
     for (const re of BANNED) expect(summary).not.toMatch(re);
   });
 
-  it('the PDF reads as a case history: summary, duty table, story, files, about', async () => {
+  it('the PDF reads as a case history: summary, time limits, story, files, about', async () => {
     const drawn: string[] = [];
     await buildEvidencePack(packInput({ collectPdfText: drawn, addressLines: ['1 High Street', 'AB1 2CD'], caseState: 'investigated' }));
     const all = drawn.join('\n');
@@ -239,20 +239,33 @@ describe('HL-008 plain-English pack', () => {
       '1 High Street, AB1 2CD',
       'Damp and mould',
       '14 Dec 2026, 09:00',
-      'Investigated. The written summary for the tenant is due.',
-      'What the law requires and where this stands',
-      'Met',
-      'Missed',
+      'The landlord has checked the problem.',
+      'What the landlord had to do, and by when',
+      'Time allowed',
+      'Done in time',
+      'Not done in time',
       'What happened',
-      '16 Dec 2026, 10:00: Staff recorded that the investigation was done.',
+      'The landlord checked the problem.',
       'Photos and documents',
       '2026-12-14 photo 1.jpg',
       'About this record',
       'technical-proof',
-      'cannot be edited or deleted afterwards',
+      'cannot be changed or deleted',
     ]) expect(all).toContain(needle);
-    const order = ['Case history', 'What the law requires', 'What happened', 'Photos and documents', 'About this record'].map((h) => all.indexOf(h));
+    const order = ['Case history', 'What the landlord had to do', 'What happened', 'Photos and documents', 'About this record'].map((h) => all.indexOf(h));
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('the PDF uses everyday words, not legal or technical jargon', async () => {
+    const drawn: string[] = [];
+    const letter = 'Dear tenant, we found damp.';
+    const events = chain([...STEPS, { event_type: 'summary_sent', at: '2026-12-20T09:00:00.000Z', payload: { summary: letter, contentHash: sha(bytes(letter)), givenAt: '2026-12-20T09:00:00.000Z', method: 'email' } }]);
+    await buildEvidencePack(packInput({ events, collectPdfText: drawn }));
+    // The letter itself is copied exactly as sent, so check everything except it.
+    const ours = drawn.filter((t) => t !== letter).join('\n');
+    for (const jargon of [/significant hazard/i, /supplementary/i, /preventative/i, /statutory/i, /\bduty\b/i, /\bduties\b/i, /classif/i, /triage/i, /\bsection \d/i, /HHSRS/i, /became aware/i, /written summary/i, /investigat/i]) {
+      expect(ours, String(jargon)).not.toMatch(jargon);
+    }
   });
 
   it('READ-ME-FIRST.txt is five plain lines, and technical-proof has a README', async () => {

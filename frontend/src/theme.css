@@ -1282,3 +1282,22 @@ a:hover {
     white-space: nowrap;
   }
 }
+
+/* The HousingLedger logo (navy house with a yellow bar, and the name). */
+.brand__logo {
+  display: block;
+  height: 28px;
+  width: auto;
+}
+
+@media (max-width: 420px) {
+  .brand__logo {
+    height: 22px;
+  }
+}
+
+.site-footer__logo {
+  display: block;
+  height: 20px;
+  width: auto;
+}

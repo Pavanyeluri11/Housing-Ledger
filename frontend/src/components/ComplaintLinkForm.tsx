@@ -99,8 +99,8 @@ export function ComplaintLinkForm({
             Link a complaint
           </h3>
           <p className="s-meta">
-            This is for the record only: it does not start a clock or open a complaints case. The Housing Ombudsman expects landlords to
-            use a complaint as a prompt to reassess whether Awaab's Law applies.
+            This is for the record only: it does not start a time limit or open a complaints case. The Housing Ombudsman expects landlords to
+            use a complaint as a reason to look at the case again.
           </p>
           <Field label="Complaint stage">
             {({ id, describedBy }) => (
@@ -163,21 +163,21 @@ export function ComplaintLinkForm({
       {linked && (
         <div className="callout stack-3" role="status" aria-labelledby="reassess-title">
           <h3 className="panel-title" id="reassess-title">
-            Reassess this case
+            Look at this case again
           </h3>
           <p className="s-meta">
-            A {STAGE_LABEL[String(linked.stage)]} complaint ({linked.reference}) is now linked. Takeaway from the Ombudsman's reports:
-            use a complaint to check whether the Awaab's Law assessment still holds.
+            A {STAGE_LABEL[String(linked.stage)]} complaint ({linked.reference}) is now linked. The Ombudsman advises
+            using a complaint to check whether you still have the seriousness right.
           </p>
           {canReclassify ? (
-            <p className="s-meta">Use "Change classification" below if the complaint changes your assessment.</p>
+            <p className="s-meta">Use "Change how serious it is" below if the complaint changes your view.</p>
           ) : (
             <p className="s-meta">
-              The classification can no longer be changed here (investigation already logged). Record what you reassessed as a note
-              instead.
+              You can no longer change how serious it is here, because the problem has already been checked. Add a note saying what you
+              looked at instead.
             </p>
           )}
-          {noteSaved && !noteOpen && <p className="s-meta">Reassessment note recorded.</p>}
+          {noteSaved && !noteOpen && <p className="s-meta">Note saved.</p>}
           {noteOpen ? (
             <div className="stack-2">
               <Field label="What did you reassess, and what did you decide?" hint="Logged on the case record, visible to the tenant.">

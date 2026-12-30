@@ -13,7 +13,7 @@ import { useEffect, useState } from 'react';
 
 type Level = 'calm' | 'warn' | 'urgent' | 'over';
 
-const WORD: Record<Level, string> = { calm: 'On track', warn: 'Due soon', urgent: 'Urgent', over: 'Overdue' };
+const WORD: Record<Level, string> = { calm: 'On track', warn: 'Due soon', urgent: 'Urgent', over: 'Late' };
 const MARKER: Record<Level, string> = { calm: 'ring', warn: 'triangle', urgent: 'square', over: 'diamond' };
 
 function useNow(): number {
@@ -30,10 +30,11 @@ export function formatLeft(ms: number): string {
   const mins = Math.floor(abs / 60_000);
   const hours = Math.floor(mins / 60);
   let s: string;
-  if (hours >= 48) s = `${Math.floor(hours / 24)}d ${hours % 24}h`;
-  else if (hours >= 1) s = `${hours}h ${mins % 60}m`;
-  else s = `${mins}m`;
-  return ms < 0 ? `Overdue ${s}` : `${s} left`;
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  if (hours >= 48) s = plural(Math.floor(hours / 24), 'day');
+  else if (hours >= 1) s = plural(hours, 'hour');
+  else s = plural(Math.max(mins, 1), 'minute');
+  return ms < 0 ? `${s} late` : `${s} left`;
 }
 
 function levelFor(now: number, dueAt: number, startedAt?: number): { level: Level; pct: number } {
@@ -106,7 +107,7 @@ export function DeadlineCard({
   const left = due - now;
   const status =
     level === 'over'
-      ? `Your landlord has missed this deadline by ${formatLeft(left).replace('Overdue ', '')}`
+      ? `Your landlord is ${formatLeft(left)} past their time limit`
       : level === 'urgent'
         ? `Due in ${formatLeft(left).replace(' left', '')}`
         : `On track · ${formatLeft(left)}`;

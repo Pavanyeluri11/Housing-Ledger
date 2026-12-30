@@ -1,7 +1,12 @@
-# BLOCKER: this account cannot deploy to eu-west-2 (London)
+# Region: resolved, the app now runs in London (eu-west-2)
 
-**Status:** open. Blocks deployment of real resources. Does not block any
-local development, testing, or CDK synthesis.
+**Status:** resolved on 2026-12-30. The owner upgraded the account to the paid
+plan, activated advanced features and added `eu-west-2` to the organisation's
+`RegionFloor` service control policy. `HousingLedger-dev` now runs in
+eu-west-2 with no `allowNonUkRegion` override. The old Sydney stack
+(ap-southeast-2) held fake data only and is being removed (DECISIONS.md D23).
+
+The history below explains why it was blocked.
 
 ## What this account actually is
 

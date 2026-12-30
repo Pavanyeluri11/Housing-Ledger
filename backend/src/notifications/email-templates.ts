@@ -6,6 +6,7 @@
  * that's an account/deploy-time concern (docs/DECISIONS.md), not something
  * code needs to branch on.
  */
+import { plainStep } from '../domain/plain-steps.js';
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
 
 // maxAttempts 2: one retry for a transient SES error, then give up quickly.
@@ -67,35 +68,58 @@ export function caseReference(caseId: string): string {
  */
 export function newReportStaffEmail(input: NewReportEmailInput): SendEmailInput {
   const ref = caseReference(input.caseId);
-  const subject = `${input.reportedAsEmergency ? 'EMERGENCY: ' : ''}New hazard report ${ref}: ${input.hazardLabel}`;
+  const subject = `${input.reportedAsEmergency ? 'EMERGENCY: ' : ''}New repair report ${ref}: ${input.hazardLabel}`;
   const lines = [
-    `A tenant has reported a hazard. The landlord is now aware, and the Awaab's Law clock has started.`,
+    `A tenant has reported a problem in their home. The Awaab's Law time limits start now.`,
     '',
     `Case reference: ${ref}`,
-    `Hazard: ${input.hazardLabel}`,
-    `Reported as an emergency by the tenant: ${input.reportedAsEmergency ? 'YES' : 'no'}`,
-    `First deadline: ${input.firstDeadline ?? 'none yet'}`,
+    `Problem: ${input.hazardLabel}`,
+    `The tenant says it is an emergency: ${input.reportedAsEmergency ? 'YES' : 'no'}`,
+    `First time limit: ${input.firstDeadline ?? 'none yet'}`,
   ];
   if (input.caseUrl) lines.push('', `Open the case: ${input.caseUrl}`);
-  lines.push('', 'Please triage this report as soon as possible.');
+  lines.push('', 'Please look at this report and decide how serious it is as soon as you can.');
   return { to: '', subject, textBody: lines.join('\n') };
 }
 
-export function deadlineWarningEmail(caseId: string, description: string, dueAt: string, percentElapsed: number): SendEmailInput {
+const DUE_FMT = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Europe/London',
+});
+
+/** "Tuesday 12 January, 23:59" in UK time, instead of a raw timestamp. */
+function dueText(dueAt: string): string {
+  const d = new Date(dueAt);
+  return Number.isNaN(d.getTime()) ? dueAt : `${DUE_FMT.format(d)} (UK time)`;
+}
+
+/**
+ * Reminder before a time limit runs out. `ruleId` picks the plain wording
+ * (domain/plain-steps.ts); `description` is the fallback for unknown rules.
+ */
+export function deadlineWarningEmail(caseId: string, description: string, dueAt: string, percentElapsed: number, ruleId = ''): SendEmailInput {
+  const ref = caseReference(caseId);
+  const step = plainStep(ruleId, description).staff;
   return {
     to: '',
-    subject: `Deadline approaching — case ${caseId}`,
+    subject: `Reminder: time running out on case ${ref}`,
     textBody:
-      `Case ${caseId}: "${description}" is due at ${dueAt}.\n` +
-      `${Math.round(percentElapsed * 100)}% of the allowed time has elapsed.`,
+      `Case ${ref}: "${step}" must be done by ${dueText(dueAt)}.\n` +
+      `${Math.round(percentElapsed * 100)}% of the time allowed has already gone.`,
   };
 }
 
-export function deadlineBreachedEmail(caseId: string, description: string, dueAt: string): SendEmailInput {
+export function deadlineBreachedEmail(caseId: string, description: string, dueAt: string, ruleId = ''): SendEmailInput {
+  const ref = caseReference(caseId);
+  const step = plainStep(ruleId, description).staff;
   return {
     to: '',
-    subject: `Deadline missed — case ${caseId}`,
-    textBody: `Case ${caseId}: "${description}" was due at ${dueAt} and has now been missed.`,
+    subject: `Time limit passed on case ${ref}`,
+    textBody: `Case ${ref}: "${step}" had to be done by ${dueText(dueAt)}, and the time has now run out.\nRecord what has been done on the case as soon as you can.`,
   };
 }
 

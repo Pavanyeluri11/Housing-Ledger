@@ -53,10 +53,7 @@ function SiteHeader() {
     <header className={`site-header${signedIn && persona === 'landlord' ? ' site-header--wide' : ''}`}>
       <div className="site-header__inner">
         <Link to={signedIn ? home : '/'} className="brand" aria-label="HousingLedger home">
-          <span className="brand__mark" aria-hidden="true" />
-          <span>
-            Housing<em>Ledger</em>
-          </span>
+          <img src="/logo.svg" alt="HousingLedger" className="brand__logo" width="192" height="28" />
         </Link>
         {signedIn ? (
           <div className="site-header__meta">

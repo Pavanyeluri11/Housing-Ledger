@@ -38,14 +38,14 @@ export function EmergencyBanner({ emergencyPhone }: { emergencyPhone?: string })
 /** Compact strip for staff case headers. */
 export function EmergencyStrip({ countdown }: { countdown?: string }) {
   return (
-    <div className="emergency-strip" role="region" aria-label="Emergency hazard">
+    <div className="emergency-strip" role="region" aria-label="Emergency">
       <span className="emergency-strip__title">
         <span className="emergency-strip__icon" aria-hidden="true">
           !
         </span>
-        Emergency hazard
+        Emergency
       </span>
-      <span>Make safe within 24 hours of report</span>
+      <span>Must be made safe within 24 hours of the report</span>
       {countdown && <strong style={{ color: 'var(--danger)' }}>{countdown}</strong>}
     </div>
   );

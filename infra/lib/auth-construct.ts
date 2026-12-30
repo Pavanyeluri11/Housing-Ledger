@@ -173,10 +173,13 @@ export class AuthConstruct extends Construct {
       return { client, oauth: { domain, host } };
     };
 
-    const tenant = setUp('tenant', this.tenantPool, 'housingledger-tenant-web', `housingledger-tenant-${props.stage}`);
+    // Sign-in domain names. London (the real home) gets "-uk"; the Sydney
+    // rehearsal stack keeps its original names while it winds down.
+    const suffix = cdk.Stack.of(this).region === 'ap-southeast-2' ? '' : '-uk';
+    const tenant = setUp('tenant', this.tenantPool, 'housingledger-tenant-web', `housingledger-tenant-${props.stage}${suffix}`);
     this.tenantPoolClient = tenant.client;
     this.tenantOAuth = tenant.oauth;
-    const landlord = setUp('landlord', this.landlordPool, 'housingledger-landlord-web', `housingledger-staff-${props.stage}`);
+    const landlord = setUp('landlord', this.landlordPool, 'housingledger-landlord-web', `housingledger-staff-${props.stage}${suffix}`);
     this.landlordPoolClient = landlord.client;
     this.landlordOAuth = landlord.oauth;
   }

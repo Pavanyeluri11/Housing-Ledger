@@ -9,6 +9,7 @@
  * append-only and can't be corrected or erased, so it records the recipient's
  * role (`repairs_inbox`, `tenant`, `staff`) instead.
  */
+import { plainStep } from '../domain/plain-steps.js';
 import { appendCaseEvent } from '../db/case-store.js';
 import { getOrganisation } from '../db/org-store.js';
 import { resolveTenantEmail } from './user-lookup.js';
@@ -104,7 +105,8 @@ export function describeFirstDeadline(deadlines: readonly DeadlineRecord[]): str
   const open = deadlines.filter((d) => d.status === 'open');
   if (open.length === 0) return undefined;
   const first = open.reduce((min, d) => (d.due_at < min.due_at ? d : min), open[0]!);
-  const label = first.is_product_target ? `${first.description} (product target, not a legal deadline)` : first.description;
+  const step = plainStep(first.rule_id, first.description).staff;
+  const label = first.is_product_target ? `${step} (our own target, not set by law)` : step;
   return `${label}: due ${DUE_FMT.format(new Date(first.due_at))} (UK time)`;
 }
 

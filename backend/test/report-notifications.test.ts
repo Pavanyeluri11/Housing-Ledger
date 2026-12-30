@@ -109,7 +109,7 @@ describe('describeFirstDeadline', () => {
       deadline({ description: 'Triage', due_at: '2026-12-02T09:00:00.000Z', is_product_target: true }),
       deadline({ description: 'Done', due_at: '2026-12-01T10:00:00.000Z', status: 'met' }),
     ]);
-    expect(text).toMatch(/^Triage \(product target, not a legal deadline\): due /);
+    expect(text).toMatch(/^Triage \(our own target, not set by law\): due /);
   });
 
   it('returns undefined when nothing is open', () => {

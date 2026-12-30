@@ -488,9 +488,9 @@ export function ReportWizardPage() {
           </h1>
           <p className="t-body" style={{ color: 'var(--ink-2)' }}>
             {orgId
-              ? 'This goes straight to your landlord. Their legal deadlines start when you send it.'
+              ? 'This goes straight to your landlord. Their time limit for dealing with it starts when you send it.'
               : unlinkedRepairsEmail
-                ? `We'll email this to ${unlinkedRepairsEmail}. The legal deadlines start when it's delivered.`
+                ? `We'll email this to ${unlinkedRepairsEmail}. Their time limit starts when it arrives.`
                 : 'Check everything is right before you send it.'}
           </p>
         </div>

@@ -12,9 +12,9 @@ type Marker = 'none' | 'ring' | 'dot' | 'square' | 'diamond';
 const STATES: Record<CaseState, { label: string; tenantLabel: string; family: Family; marker: Marker }> = {
   draft: { label: 'Draft', tenantLabel: 'Not sent yet', family: 'draft', marker: 'none' },
   reported: { label: 'New report', tenantLabel: 'Sent to your landlord', family: 'new', marker: 'ring' },
-  triaged: { label: 'Needs investigating', tenantLabel: 'Landlord is looking into it', family: 'active', marker: 'ring' },
-  investigated: { label: 'Investigated', tenantLabel: 'Investigated, summary to come', family: 'active', marker: 'ring' },
-  summary_sent: { label: 'Summary given', tenantLabel: 'Summary sent to you', family: 'active', marker: 'ring' },
+  triaged: { label: 'Needs checking', tenantLabel: 'Landlord is looking into it', family: 'active', marker: 'ring' },
+  investigated: { label: 'Checked, letter due', tenantLabel: 'Checked, letter coming', family: 'active', marker: 'ring' },
+  summary_sent: { label: 'Letter sent', tenantLabel: 'Letter sent to you', family: 'active', marker: 'ring' },
   made_safe: { label: 'Made safe', tenantLabel: 'Made safe, repairs continuing', family: 'safe', marker: 'dot' },
   resolved: { label: 'Fixed, awaiting tenant', tenantLabel: 'Fixed. Please confirm', family: 'done', marker: 'dot' },
   closed: { label: 'Closed', tenantLabel: 'Closed', family: 'ended', marker: 'square' },

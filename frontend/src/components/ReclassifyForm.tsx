@@ -1,5 +1,5 @@
 /**
- * HL-015: "Change classification" on the staff case page. Opens a small form
+ * HL-015: "Change how serious it is" on the staff case page. Opens a small form
  * with the new classification and a required reason (at least 10
  * characters). The original classification stays in the record; this adds
  * a correction to it.
@@ -11,9 +11,9 @@ import { Field } from './Field';
 const MIN_REASON = 10;
 
 const OPTIONS: Array<{ value: CaseClassification; label: string }> = [
-  { value: 'emergency', label: 'Emergency hazard' },
-  { value: 'significant', label: 'Significant hazard' },
-  { value: 'not_significant', label: 'Not significant (normal repair)' },
+  { value: 'emergency', label: 'Emergency (make safe within 24 hours)' },
+  { value: 'significant', label: 'Serious (a risk to health or safety)' },
+  { value: 'not_significant', label: 'Not serious (a normal repair)' },
 ];
 
 export function ReclassifyForm({
@@ -34,14 +34,14 @@ export function ReclassifyForm({
   if (!open) {
     return (
       <button type="button" className="btn btn--link" onClick={() => setOpen(true)}>
-        Change classification
+        Change how serious it is
       </button>
     );
   }
 
   async function submit() {
     const next: Record<string, string> = {};
-    if (!to) next['to'] = 'Choose the new classification';
+    if (!to) next['to'] = 'Choose how serious it is now';
     if (reason.trim().length < MIN_REASON) next['reason'] = `Explain why, in at least ${MIN_REASON} characters`;
     setErrors(next);
     if (Object.keys(next).length > 0 || !to) return;
@@ -55,13 +55,13 @@ export function ReclassifyForm({
   return (
     <div className="stack-3" role="group" aria-labelledby="reclassify-title">
       <h3 className="panel-title" id="reclassify-title">
-        Change classification
+        Change how serious it is
       </h3>
       <p className="s-meta">
-        The original classification stays in the record. The tenant sees this correction and your reason. Deadlines still count from the
-        original report, not from now.
+        Your first choice stays on the record. The tenant sees this change and your reason. Time limits still count from the
+        first report, not from now.
       </p>
-      <Field label="New classification" error={errors['to']}>
+      <Field label="How serious is it now?" error={errors['to']}>
         {({ id, describedBy, invalid }) => (
           <div className="field__control select-wrap">
             <select

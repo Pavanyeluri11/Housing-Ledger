@@ -14,6 +14,7 @@
 import type { CaseEvent } from '../domain/types.js';
 import { caseHazardLabel } from '../domain/types.js';
 import type { DutyRow } from './duty-table.js';
+import { plainStep, SERIOUSNESS } from '../domain/plain-steps.js';
 
 const UK_PARTS = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
@@ -76,6 +77,8 @@ export interface CaseHistoryInput {
 
 export interface HistoryDutyRow {
   readonly duty: string;
+  /** "Within 10 working days (...)": how long the law allows, in everyday words. */
+  readonly allowed: string;
   readonly due: string;
   readonly done: string;
   readonly outcome: string;
@@ -96,13 +99,13 @@ export interface CaseHistory {
 
 const STATUS_TEXT: Readonly<Record<string, string>> = {
   draft: 'Not sent yet.',
-  reported: 'Reported. The landlord has not yet checked how serious it is.',
-  triaged: 'Treated as a hazard. The landlord still has to investigate.',
+  reported: 'Reported. The landlord has not looked at it yet.',
+  triaged: 'The landlord is treating it as serious and needs to come and check it.',
   normal_repair: 'Being handled as a normal repair.',
-  investigated: 'Investigated. The written summary for the tenant is due.',
-  summary_sent: 'Written summary given. The repair work is under way.',
-  made_safe: 'Made safe. Further work is still to come.',
-  resolved: 'Marked as fixed. Waiting for the tenant to confirm.',
+  investigated: 'The landlord has checked the problem. They now need to send the tenant a letter saying what they found.',
+  summary_sent: 'The tenant has been sent the letter. Repairs are under way.',
+  made_safe: 'The home has been made safe. More repairs are still to come.',
+  resolved: 'The landlord says it is fixed. Waiting for the tenant to confirm.',
   closed: 'Closed.',
   disputed: 'The tenant says it is not fixed.',
 };
@@ -121,9 +124,9 @@ const CHANNEL_TEXT: Readonly<Record<string, string>> = {
 };
 
 const CLASSIFICATION_TEXT: Readonly<Record<string, string>> = {
-  emergency: 'an emergency hazard',
-  significant: 'a significant hazard',
-  not_significant: 'not significant (a normal repair)',
+  emergency: 'an emergency',
+  significant: 'serious (a risk to health or safety)',
+  not_significant: 'a normal repair (not serious)',
 };
 
 const GIVEN_METHOD_TEXT: Readonly<Record<string, string>> = {
@@ -153,13 +156,13 @@ function letterInShort(e: { event_type: string; at: string; payload: Readonly<Re
   const given = str(p['givenAt']) ?? e.at;
   const how = GIVEN_METHOD_TEXT[String(p['method'] ?? '')];
   if (e.event_type === 'works_completed_notice') {
-    lines.push('The landlord told the tenant that all the work needed had already been done, so a written summary was not needed.');
+    lines.push('The landlord told the tenant that all the work was already done, so no letter about the findings was needed.');
   } else {
     const c = (p['contents'] ?? {}) as Record<string, unknown>;
     if (c['hazardFound'] === true) {
-      lines.push(c['hazardLevel'] === 'emergency' ? 'The investigation found an emergency hazard.' : 'The investigation found a significant hazard.');
+      lines.push(c['hazardLevel'] === 'emergency' ? 'The check found an emergency: something that needs making safe straight away.' : 'The check found a serious problem: a risk to health or safety.');
     } else if (c['hazardFound'] === false) {
-      lines.push('The investigation did not find a significant or emergency hazard.');
+      lines.push('The check did not find anything serious or dangerous.');
     }
     const actions = Array.isArray(c['actions']) ? (c['actions'] as Array<Record<string, unknown>>) : [];
     for (const a of actions) {
@@ -170,16 +173,16 @@ function letterInShort(e: { event_type: string; at: string; payload: Readonly<Re
       const when = begin && end ? ` Planned to start by ${ukDate(begin)} and finish by ${ukDate(end)}.` : '';
       lines.push(`${kind}${what ? `: ${what}` : ''}.${when}`.replace('..', '.'));
     }
-    if (c['noActionReason'] === true) lines.push('No further action was planned. The letter explains why.');
+    if (c['noActionReason'] === true) lines.push('Nothing more was planned. The letter explains why.');
   }
-  lines.push(`Given to the tenant${how ? ` ${how}` : ''} on ${ukDateTime(given)}.`);
+  lines.push(`Sent to the tenant${how ? ` ${how}` : ''} on ${ukDateTime(given)}.`);
   return lines;
 }
 
 function actorName(e: CaseEvent): string {
   if (e.actor_role === 'tenant') return 'The tenant';
-  if (e.actor_role === 'system') return 'The system';
-  return 'Staff';
+  if (e.actor_role === 'system') return 'HousingLedger';
+  return 'The landlord';
 }
 
 function quoted(text: string): string {
@@ -201,20 +204,20 @@ export function storySentence(e: CaseEvent): string | undefined {
       const channel = CHANNEL_TEXT[String(p['channel'] ?? 'other')] ?? 'another route';
       const aware = str(p['awarenessAt']);
       const desc = str(p['description']);
-      return `Staff recorded a report that came in by ${channel}.${aware ? ` The landlord became aware on ${ukDateTime(aware)}.` : ''}${desc ? ` Details: ${quoted(desc)}` : ''}`;
+      return `The landlord recorded a report that came in by ${channel}.${aware ? ` They first heard about it on ${ukDateTime(aware)}.` : ''}${desc ? ` Details: ${quoted(desc)}` : ''}`;
     }
     case 'classified': {
       const c = CLASSIFICATION_TEXT[String(p['classification'])];
-      return c ? `Staff assessed the problem as ${c}.` : 'Staff assessed the problem.';
+      return c ? `The landlord decided the problem is ${c}.` : 'The landlord looked at how serious the problem is.';
     }
     case 'reclassified': {
       const name = (c: unknown) => CLASSIFICATION_TEXT[String(c)] ?? String(c);
       const reason = str(p['reason']);
-      return `Staff changed their assessment from ${name(p['from'])} to ${name(p['to'])}.${reason ? ` Reason: ${quoted(reason)}` : ''}`;
+      return `The landlord changed their mind about how serious it is: from ${name(p['from'])} to ${name(p['to'])}.${reason ? ` Reason: ${quoted(reason)}` : ''}`;
     }
     case 'investigation_logged': {
       const findings = str(p['findings']);
-      return `Staff recorded that the investigation was done.${findings ? ` Findings: ${quoted(findings)}` : ''}`;
+      return `The landlord checked the problem.${findings ? ` What they found: ${quoted(findings)}` : ''}`;
     }
     case 'summary_sent':
     case 'works_completed_notice': {
@@ -222,20 +225,20 @@ export function storySentence(e: CaseEvent): string | undefined {
       const how = GIVEN_METHOD_TEXT[String(p['method'] ?? '')];
       const when = given && given !== e.at ? ` It was given on ${ukDateTime(given)}.` : '';
       return e.event_type === 'summary_sent'
-        ? `Staff gave the tenant a written summary${how ? ` ${how}` : ''}.${when} The letter is shown below.`
-        : `Staff told the tenant that all the work was done, so no written summary was needed${how ? ` (given ${how})` : ''}.${when} The letter is shown below.`;
+        ? `The landlord sent the tenant a letter saying what they found${how ? `, ${how}` : ''}.${when} The letter is copied at the end of this document.`
+        : `The landlord told the tenant that all the work was done${how ? `, ${how}` : ''}.${when} The message is copied at the end of this document.`;
     }
     case 'made_safe':
-      return 'Staff recorded that the home was made safe.';
+      return 'The landlord made the home safe.';
     case 'alt_accommodation_offered':
       return 'The tenant was offered somewhere else to stay.';
     case 'further_works_done':
     case 'spw_completed':
-      return 'Staff recorded that the repair work was finished.';
+      return 'The landlord finished the repair work.';
     case 'spw_begun':
-      return 'Staff recorded that work to stop the problem coming back has started.';
+      return 'The landlord started work to stop the problem coming back.';
     case 'spw_steps_taken':
-      return 'Staff recorded the first steps towards the longer-term work.';
+      return 'The landlord took the first steps towards the work to stop it coming back.';
     case 'tenant_confirmed':
       return 'The tenant confirmed the problem is fixed.';
     case 'tenant_disputed': {
@@ -244,7 +247,7 @@ export function storySentence(e: CaseEvent): string | undefined {
     }
     case 'staff_responded': {
       const note = str(p['note']);
-      return `Staff responded to the tenant's concern.${note ? ` ${quoted(note)}` : ''}`;
+      return `The landlord replied to the tenant.${note ? ` ${quoted(note)}` : ''}`;
     }
     case 'auto_closed':
       return 'The case was closed automatically because the tenant did not respond.';
@@ -258,11 +261,13 @@ export function storySentence(e: CaseEvent): string | undefined {
     }
     case 'case_owner_assigned':
       return p['after_missed_deadline'] === true
-        ? 'A member of staff was put in charge of the case, after a legal deadline had been missed.'
-        : 'A member of staff was put in charge of the case.';
+        ? 'A named person at the landlord took charge of the case. This was after a time limit had already passed.'
+        : 'A named person at the landlord took charge of the case.';
     case 'deadline_breached': {
+      const rule = str(p['rule_id']) ?? str(p['ruleId']);
       const d = str(p['description']);
-      return d ? `A legal deadline was missed: ${d}.` : 'A legal deadline was missed.';
+      const step = rule || d ? plainStep(rule ?? '', d ?? '').staff : undefined;
+      return step ? `A time limit passed without this being done: ${step.charAt(0).toLowerCase()}${step.slice(1)}.` : 'A time limit passed without the step being done.';
     }
     case 'complaint_linked': {
       const stage = COMPLAINT_STAGE_TEXT[String(p['stage'])] ?? String(p['stage']);
@@ -279,14 +284,14 @@ export function storySentence(e: CaseEvent): string | undefined {
 function dutyOutcome(d: DutyRow): { text: string; missed: boolean } {
   switch (d.outcome) {
     case 'met':
-      return { text: 'Met', missed: false };
+      return { text: 'Done in time', missed: false };
     case 'missed':
     case 'missed_with_endeavours_evidence':
-      return { text: d.doneAt ? 'Missed (done late)' : 'Missed', missed: true };
+      return { text: d.doneAt ? 'Done, but late' : 'Not done in time', missed: true };
     case 'not_required':
-      return { text: 'Not required', missed: false };
+      return { text: 'Not needed', missed: false };
     case 'open':
-      return { text: 'Still open', missed: false };
+      return { text: 'Not due yet', missed: false };
   }
 }
 
@@ -294,27 +299,29 @@ export function buildCaseHistory(input: CaseHistoryInput): CaseHistory {
   const summary: [string, string][] = [['Case reference', input.caseRef]];
   const address = (input.addressLines ?? []).map((l) => l.trim()).filter(Boolean);
   if (address.length > 0) summary.push(['Address', address.join(', ')]);
-  summary.push(['Problem reported', input.hazardLabel]);
-  summary.push(['Landlord became aware', ukDateTime(input.awarenessAt)]);
-  summary.push(['Where the case stands', input.caseState ? (STATUS_TEXT[input.caseState] ?? 'Open') : 'Open']);
-  summary.push(['This summary prepared', ukDateTime(input.generatedAt)]);
+  summary.push(['Problem', input.hazardLabel]);
+  summary.push(['Landlord first heard about it', ukDateTime(input.awarenessAt)]);
+  summary.push(['Where things are now', input.caseState ? (STATUS_TEXT[input.caseState] ?? 'Open') : 'Open']);
+  summary.push(['This document made on', ukDateTime(input.generatedAt)]);
 
   const warnings: string[] = [];
   if (!input.chainValid) {
-    warnings.push('This record did not pass its automatic integrity check when the pack was made. Please contact HousingLedger support before relying on it.');
+    warnings.push('Warning: when this document was made, the automatic check found that the record may have been changed. Please contact HousingLedger before relying on it.');
   }
   for (const m of input.missingFiles) warnings.push(`This file could not be included in the pack: ${m.split('/').pop()}`);
 
   const dutyNotes = [
-    'Worked out automatically from the recorded steps, as at the date this summary was prepared.',
-    'Where a duty is shown as missed, the landlord may still be able to show it took reasonable steps. This summary does not judge that.',
+    'These time limits come from Awaab\'s Law, which sets how quickly social landlords in England must deal with dangerous problems in a home. "Working days" means Monday to Friday, not counting bank holidays.',
+    'HousingLedger worked this out from the dates recorded on the case. If something was not done in time, the landlord may still be able to show they did everything they reasonably could. This document does not judge that.',
   ];
-  if (input.duties.some((d) => d.needsLegalConfirmation)) dutyNotes.push('* Our reading of this duty still needs legal confirmation.');
+  if (input.duties.some((d) => d.needsLegalConfirmation)) dutyNotes.push('* This time limit is our reading of the law. It has not yet been checked by a lawyer.');
 
   const duties = input.duties.map((d): HistoryDutyRow => {
     const o = dutyOutcome(d);
+    const step = plainStep(d.ruleId, d.duty);
     return {
-      duty: `${d.duty}${d.needsLegalConfirmation ? ' *' : ''}${d.sourceSection ? ` (section ${d.sourceSection})` : ''}`,
+      duty: `${step.staff}${d.needsLegalConfirmation ? ' *' : ''}`,
+      allowed: step.timeAllowed,
       due: ukDateTime(d.dueAt),
       done: d.doneAt ? ukDateTime(d.doneAt) : '-',
       outcome: o.text,
@@ -332,7 +339,7 @@ export function buildCaseHistory(input: CaseHistoryInput): CaseHistory {
       if (letter) {
         const given = str(e.payload['givenAt']) ?? e.at;
         letters.push({
-          heading: `${e.event_type === 'summary_sent' ? 'Written summary' : 'Notice that the work was done'}, given ${ukDateTime(given)}`,
+          heading: `${e.event_type === 'summary_sent' ? 'Letter about what the landlord found' : 'Message saying the work was done'}, sent ${ukDateTime(given)}`,
           inShort: letterInShort(e),
           lines: letter.split(/\r?\n/),
         });
@@ -350,8 +357,8 @@ export function buildCaseHistory(input: CaseHistoryInput): CaseHistory {
     files: input.files.map((f) => ({ name: f.name, added: f.addedAt ? ukDateTime(f.addedAt) : '-' })),
     missing: input.missingFiles.map((m) => m.split('/').pop() ?? m),
     about: [
-      'Every step in this case was recorded with its date and time when it happened. Once recorded, an entry cannot be edited or deleted afterwards. It can only be added to.',
-      'The folder called technical-proof, in the same download as this document, lets a lawyer or other expert confirm that nothing has been changed since. You do not need it to read this summary.',
+      'Each step in this case was written down, with the date and time, as it happened. Once something is written down it cannot be changed or deleted. New steps can only be added.',
+      'The download this document came in also has a folder called technical-proof. A lawyer or expert can use it to confirm nothing has been changed. You do not need it to read this document.',
     ],
   };
 }

@@ -13,6 +13,16 @@ export interface DataConstructProps {
   readonly stage: 'dev' | 'prod';
 }
 
+/**
+ * Bucket names are global, so they carry the account and, outside the
+ * original Sydney rehearsal stack, the region (London: ...-eu-west-2).
+ * Sydney keeps its old names so that stack is not replaced while it winds down.
+ */
+function bucketNameFor(kind: 'uploads' | 'anchors', stage: string, stack: cdk.Stack): string {
+  const base = `housingledger-${kind}-${stage}-${stack.account}`;
+  return stack.region === 'ap-southeast-2' ? base : `${base}-${stack.region}`;
+}
+
 export class DataConstruct extends Construct {
   public readonly table: dynamodb.Table;
   public readonly uploadBucket: s3.Bucket;
@@ -58,7 +68,7 @@ export class DataConstruct extends Construct {
     // only prod would ever move to COMPLIANCE, deliberately NOT wired up
     // here until that retention decision is actually made.
     this.uploadBucket = new s3.Bucket(this, 'UploadBucket', {
-      bucketName: `housingledger-uploads-${props.stage}-${cdk.Stack.of(this).account}`,
+      bucketName: bucketNameFor('uploads', props.stage, cdk.Stack.of(this)),
       versioned: true, // required for Object Lock
       objectLockEnabled: true,
       objectLockDefaultRetention:
@@ -121,7 +131,7 @@ export class DataConstruct extends Construct {
     // the real period (tenant disputes / Ombudsman cases can run for
     // years) before any anchor is relied on for real data.
     this.anchorBucket = new s3.Bucket(this, 'AnchorBucket', {
-      bucketName: `housingledger-anchors-${props.stage}-${cdk.Stack.of(this).account}`,
+      bucketName: bucketNameFor('anchors', props.stage, cdk.Stack.of(this)),
       versioned: true, // required for Object Lock
       objectLockEnabled: true,
       objectLockDefaultRetention:

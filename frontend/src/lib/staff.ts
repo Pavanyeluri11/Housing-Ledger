@@ -16,7 +16,7 @@ export const ROLE_LABELS: Readonly<Record<StaffRole, string>> = {
 
 export const ROLE_HINTS: Readonly<Record<StaffRole, string>> = {
   admin: 'Everything staff can do, plus inviting people and setting roles.',
-  staff: 'Works cases: classify, investigate, send summaries, log reports.',
+  staff: 'Works on cases: decides how serious they are, records checks and repairs, sends letters, logs reports.',
   viewer: 'Read-only: cases and evidence packs. For auditors and board members.',
 };
 

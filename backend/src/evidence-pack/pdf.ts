@@ -5,9 +5,9 @@
  *
  * This is a readable case history for housing officers, tenants and
  * Ombudsman caseworkers. All wording comes from `case-history.ts`; this file
- * only draws it. Order: summary box, "What the law requires and where this
- * stands", "What happened", letters given to the tenant, photos and
- * documents, "About this record". No codes or seals appear anywhere in it
+ * only draws it. Order: summary box, "What the landlord had to do, and by
+ * when", "What happened", photos and documents, letters to the tenant,
+ * "About this record". No codes or seals appear anywhere in it
  * (DECISIONS.md D21); the technical proof is in the ZIP's `technical-proof/`.
  * Photos are not embedded: they are in the ZIP as the original files.
  *
@@ -179,52 +179,53 @@ export async function renderEvidencePdf(history: CaseHistory, meta: PdfMeta, col
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const w = new Writer(doc, font, bold, `Case ${meta.caseRef}  |  prepared ${ukDateTime(meta.generatedAt)} UK time`);
 
-  w.paragraph('Case history', { size: 20, bold: true, gap: 10 });
+  w.paragraph('Case history', { size: 20, bold: true, gap: 4 });
+  w.paragraph('A plain record of this repair case: what was reported, what the landlord did, and when.', { size: 10, color: MUTED, gap: 10 });
   w.box(history.summary);
   for (const warning of history.warnings) w.paragraph(warning, { bold: true, color: BAD });
 
-  w.heading('What the law requires and where this stands');
-  const widths = [w.width * 0.42, w.width * 0.19, w.width * 0.19, w.width * 0.2];
+  w.heading('What the landlord had to do, and by when');
+  const widths = [w.width * 0.33, w.width * 0.21, w.width * 0.14, w.width * 0.14, w.width * 0.18];
   if (history.duties.length === 0) {
-    w.paragraph('No legal deadline applies to this case at the moment (for example, it was assessed as not significant, or has not been assessed yet).');
+    w.paragraph('No time limits apply to this case at the moment. For example, the landlord has not yet decided how serious it is, or it is being handled as a normal repair.');
   } else {
-    w.row(['What the law requires', 'Due by', 'Done', 'Where it stands'], widths, { bold: true });
+    w.row(['What they had to do', 'Time allowed', 'Due by', 'Done on', 'Result'], widths, { bold: true });
     for (const d of history.duties) {
-      w.row([d.duty, d.due, d.done, d.outcome], widths, { colors: [undefined, undefined, undefined, d.missed ? BAD : undefined] });
+      w.row([d.duty, d.allowed, d.due, d.done, d.outcome], widths, { colors: [undefined, MUTED, undefined, undefined, d.missed ? BAD : undefined] });
     }
   }
-  for (const note of history.dutyNotes) w.paragraph(note, { size: 8, color: MUTED });
+  for (const note of history.dutyNotes) w.paragraph(note, { size: 8.5, color: MUTED });
 
   w.newPage();
-  w.paragraph('What happened', { size: 15, bold: true, gap: 6 });
-  w.paragraph('In date order, oldest first. All times are UK time.', { size: 8, color: MUTED, gap: 8 });
+  w.paragraph('What happened', { size: 15, bold: true, gap: 4 });
+  w.paragraph('Oldest first. All times are UK time.', { size: 8.5, color: MUTED, gap: 8 });
   if (history.story.length === 0) w.paragraph('Nothing has been recorded yet.');
   for (const s of history.story) {
-    w.paragraph(`${s.when}: ${s.text}`, { size: 10, gap: 5 });
+    w.paragraph(s.when, { size: 9, bold: true, gap: 1 });
+    w.paragraph(s.text, { size: 10, indent: 10, gap: 7 });
   }
+
+  w.heading('Photos and documents');
+  if (history.files.length === 0) w.paragraph('No photos or documents were added to this case.');
+  else {
+    w.paragraph('The files themselves are in the "photos-and-documents" folder of this download.', { size: 9, color: MUTED });
+    const fw = [w.width * 0.7, w.width * 0.3];
+    w.row(['File name', 'Added on'], fw, { bold: true });
+    for (const f of history.files) w.row([f.name, f.added], fw);
+  }
+  for (const m of history.missing) w.paragraph(`This file could not be included: ${m}`, { color: BAD });
 
   for (const letter of history.letters) {
     w.newPage();
-    w.paragraph('Letter given to the tenant', { size: 15, bold: true, gap: 4 });
-    w.paragraph(letter.heading, { size: 9, color: MUTED, gap: 8 });
+    w.paragraph(letter.heading, { size: 15, bold: true, gap: 8 });
     w.paragraph('In short', { size: 11, bold: true, gap: 3 });
     for (const line of letter.inShort) w.paragraph(`- ${line}`, { size: 10, gap: 3 });
     w.paragraph('The full letter, as the tenant received it', { size: 11, bold: true, gap: 4 });
     for (const line of letter.lines) w.paragraph(line, { size: 9, gap: 1 });
   }
 
-  w.heading('Photos and documents');
-  if (history.files.length === 0) w.paragraph('No photos or documents were added to this case.');
-  else {
-    const fw = [w.width * 0.7, w.width * 0.3];
-    w.row(['File (in the photos-and-documents folder)', 'Added'], fw, { bold: true });
-    for (const f of history.files) w.row([f.name, f.added], fw);
-  }
-  for (const m of history.missing) w.paragraph(`Not included in this pack (could not be read): ${m}`, { color: BAD });
-
-  w.newPage();
-  w.paragraph('About this record', { size: 15, bold: true, gap: 6 });
-  for (const line of history.about) w.paragraph(line, { size: 11, gap: 8 });
+  w.heading('About this record');
+  for (const line of history.about) w.paragraph(line, { size: 10, gap: 6 });
 
   if (collectText) collectText.push(...w.drawn);
   return doc.save({ useObjectStreams: false });

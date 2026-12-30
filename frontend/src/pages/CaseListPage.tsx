@@ -26,8 +26,8 @@ const DATE_FMT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'shor
 const STATUS_OPTIONS = [
   ['', 'All statuses'],
   ['reported', 'New report'],
-  ['triaged', 'Needs investigating'],
-  ['investigated', 'Investigated'],
+  ['triaged', 'Needs checking'],
+  ['investigated', 'Checked, letter due'],
   ['summary_sent', 'Summary given'],
   ['made_safe', 'Made safe'],
   ['resolved', 'Fixed, awaiting tenant'],
@@ -138,7 +138,7 @@ export function CaseListPage({ orgId }: { orgId?: string }) {
                   <select id="owner-filter" className="select" value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)}>
                     <option value="">All cases</option>
                     {canWrite(myRole) && <option value="me">My cases</option>}
-                    <option value="unassigned">Unassigned</option>
+                    <option value="unassigned">No one in charge</option>
                   </select>
                 </div>
               </div>
@@ -202,23 +202,23 @@ export function CaseListPage({ orgId }: { orgId?: string }) {
               <li className="stat">
                 <span className="stat__label" style={{ color: stats.overdue ? 'var(--danger)' : undefined }}>
                   <IconAlert size={16} />
-                  Overdue
+                  Late
                 </span>
                 <span className="stat__value">{stats.overdue}</span>
-                <span className="stat__hint">A legal deadline has passed</span>
+                <span className="stat__hint">A time limit has passed</span>
               </li>
             </ul>
           )}
 
           {myRole === 'viewer' && (
             <p className="s-meta" role="note">
-              You have read-only access: you can open cases and export evidence packs, but not change them.
+              You have read-only access: you can open cases and download case histories, but not change them.
             </p>
           )}
 
           {!loading && stats.unassignedOverdue > 0 && (
             <p className="error-message" role="status">
-              {stats.unassignedOverdue} open case{stats.unassignedOverdue === 1 ? ' has' : 's have'} had no owner for more than 1 working day.
+              {stats.unassignedOverdue} open case{stats.unassignedOverdue === 1 ? ' has' : 's have'} had no one in charge for over a working day.
             </p>
           )}
 
@@ -241,10 +241,10 @@ export function CaseListPage({ orgId }: { orgId?: string }) {
                     <tr>
                       <th scope="col">Case</th>
                       <th scope="col">Problem</th>
-                      <th scope="col">Channel</th>
+                      <th scope="col">How it came in</th>
                       <th scope="col">Status</th>
                       <th scope="col">Owner</th>
-                      <th scope="col">Landlord aware</th>
+                      <th scope="col">Reported</th>
                       <th scope="col">Time left</th>
                     </tr>
                   </thead>
@@ -277,12 +277,12 @@ export function CaseListPage({ orgId }: { orgId?: string }) {
                             memberName(staffList, c.assigneeUserId)
                           ) : (
                             <span className={c.unassignedOverdue ? 'choice__tag' : 's-meta'} style={c.unassignedOverdue ? { color: 'var(--danger)' } : undefined}>
-                              {c.unassignedOverdue ? 'Unassigned over 1 working day' : 'Unassigned'}
+                              {c.unassignedOverdue ? 'No one in charge (over a day)' : 'No one in charge'}
                             </span>
                           )}
                         </td>
                         <td className="tabular">{DATE_FMT.format(new Date(c.awarenessAt ?? c.createdAt))}</td>
-                        <td>{c.nearestDueAt ? <DeadlineCountdown dueAt={c.nearestDueAt} showBar /> : <span className="s-meta">No deadline</span>}</td>
+                        <td>{c.nearestDueAt ? <DeadlineCountdown dueAt={c.nearestDueAt} showBar /> : <span className="s-meta">No time limit</span>}</td>
                       </tr>
                     ))}
                   </tbody>

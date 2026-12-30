@@ -5,6 +5,7 @@
  * entries sit on a tinted card, so "what I said" and "what they did"
  * separate at a glance. Newest-first for tenants, oldest-first for staff.
  */
+import { plainStep } from '../../../backend/src/domain/plain-steps';
 import type { CaseEventView } from '../lib/types';
 import { hazardLabel, type HazardCategory, type HazardType } from '../lib/types';
 import { awarenessLines, channelLabel, openingMilestone, REPORTER_LABELS } from '../lib/channel-labels';
@@ -20,71 +21,71 @@ interface EventCopy {
 
 export const EVENT_COPY: Record<string, EventCopy> = {
   draft_saved: { tenant: 'You saved a draft', staff: 'Draft saved', kind: 'routine' },
-  submitted: { tenant: 'Your report was received', staff: 'Report submitted', kind: 'milestone', milestone: 'Landlord now aware' },
+  submitted: { tenant: 'Your report was received', staff: 'Report received from the tenant', kind: 'milestone', milestone: 'Time limits start' },
   // HL-002: the milestone text depends on the channel (letter of claim = Day Zero); see copyFor().
-  case_opened: { tenant: 'Your landlord recorded your report', staff: 'Report logged by staff', kind: 'milestone', milestone: 'Landlord now aware' },
+  case_opened: { tenant: 'Your landlord recorded your report', staff: 'Report recorded by staff', kind: 'milestone', milestone: 'Time limits start' },
   invite_created: { tenant: 'An invite to follow this case was created', staff: 'Tenant invite created for this case', kind: 'routine' },
   tenant_linked: { tenant: 'You joined this case', staff: 'Tenant linked to this case', kind: 'routine' },
-  classified: { tenant: 'Your landlord assessed the problem', staff: 'Classified', kind: 'milestone', milestone: 'Legal step: triage' },
+  classified: { tenant: 'Your landlord decided how serious it is', staff: 'Decided how serious it is', kind: 'milestone', milestone: 'Seriousness decided' },
   // HL-007: a missed-deadline owner change is shown as `breached` (see the Timeline component).
-  case_owner_assigned: { tenant: 'A member of staff took charge of your case', staff: 'Case owner assigned', kind: 'routine' },
-  reclassified: { tenant: 'Your landlord changed their assessment', staff: 'Reclassified', kind: 'milestone', milestone: 'Classification corrected' },
+  case_owner_assigned: { tenant: 'A member of staff took charge of your case', staff: 'Person in charge set', kind: 'routine' },
+  reclassified: { tenant: 'Your landlord changed how serious they think it is', staff: 'Seriousness changed', kind: 'milestone', milestone: 'Seriousness corrected' },
   investigation_logged: {
-    tenant: 'Your landlord investigated',
-    staff: 'Investigation logged',
+    tenant: 'Your landlord checked the problem',
+    staff: 'Problem checked',
     kind: 'milestone',
-    milestone: 'Legal step: investigation',
+    milestone: 'Check done',
   },
   summary_sent: {
-    tenant: 'Your landlord sent a written summary',
-    staff: 'Written summary sent',
+    tenant: 'Your landlord sent you a letter about what they found',
+    staff: 'Letter sent to the tenant',
     kind: 'milestone',
-    milestone: 'Legal step: written summary',
+    milestone: 'Letter sent',
   },
   works_completed_notice: {
     tenant: 'Your landlord told you all the work is done',
-    staff: 'Works-completed notice given (no written summary needed)',
+    staff: 'Tenant told all the work is done (no letter needed)',
     kind: 'milestone',
-    milestone: 'Legal step: written summary not required',
+    milestone: 'Work done, no letter needed',
   },
-  made_safe: { tenant: 'Your home was made safe', staff: 'Made safe', kind: 'milestone', milestone: 'Legal step: made safe' },
+  made_safe: { tenant: 'Your home was made safe', staff: 'Home made safe', kind: 'milestone', milestone: 'Made safe' },
   alt_accommodation_offered: {
     tenant: 'You were offered somewhere else to stay',
-    staff: 'Alternative accommodation offered',
+    staff: 'Somewhere else to stay offered',
     kind: 'milestone',
-    milestone: 'Legal step: made safe',
+    milestone: 'Made safe',
   },
-  further_works_done: { tenant: 'Repair work was finished', staff: 'Further works done', kind: 'milestone' },
+  further_works_done: { tenant: 'Repair work was finished', staff: 'Remaining repairs finished', kind: 'milestone' },
   spw_begun: {
     tenant: 'Your landlord started work to stop the problem coming back',
-    staff: 'Supplementary preventative work begun',
+    staff: 'Work to stop it coming back started',
     kind: 'milestone',
-    milestone: 'Legal step: preventative work begun',
+    milestone: 'Longer-term work started',
   },
   spw_steps_taken: {
-    tenant: 'Your landlord took steps to start the longer-term work',
-    staff: 'Steps taken to begin preventative work',
+    tenant: 'Your landlord took the first steps towards the longer-term work',
+    staff: 'First steps taken towards work to stop it coming back',
     kind: 'milestone',
-    milestone: 'Legal step: steps taken to begin',
+    milestone: 'Longer-term work: first steps',
   },
-  spw_completed: { tenant: 'Repair work was finished', staff: 'Supplementary preventative work completed', kind: 'milestone' },
-  tenant_confirmed: { tenant: 'You confirmed it is fixed', staff: 'Tenant confirmed resolution', kind: 'routine' },
-  tenant_disputed: { tenant: 'You said it is not fixed', staff: 'Tenant disputed', kind: 'routine' },
-  staff_responded: { tenant: 'Your landlord responded to your concern', staff: 'Staff responded to dispute', kind: 'routine' },
-  auto_closed: { tenant: 'The case was closed', staff: 'Auto-closed (no tenant response)', kind: 'routine' },
+  spw_completed: { tenant: 'Repair work was finished', staff: 'Work to stop it coming back finished', kind: 'milestone' },
+  tenant_confirmed: { tenant: 'You confirmed it is fixed', staff: 'Tenant confirmed it is fixed', kind: 'routine' },
+  tenant_disputed: { tenant: 'You said it is not fixed', staff: 'Tenant says it is not fixed', kind: 'routine' },
+  staff_responded: { tenant: 'Your landlord replied to you', staff: 'Replied to the tenant', kind: 'routine' },
+  auto_closed: { tenant: 'The case was closed', staff: 'Closed automatically (tenant did not reply)', kind: 'routine' },
   comment_added: { tenant: 'A comment was added', staff: 'Comment', kind: 'routine' },
   attachment_added: { tenant: 'A photo was added', staff: 'Attachment added', kind: 'routine' },
   ai_photo_check_completed: { tenant: 'Your photo was checked', staff: 'AI photo check completed', kind: 'routine' },
   ai_skipped: { tenant: 'An automatic check was skipped', staff: 'AI check skipped', kind: 'routine' },
   ai_report_summary_completed: { tenant: 'Your report was summarised for staff', staff: 'AI report summary created', kind: 'routine' },
-  ai_summary_drafted: { tenant: 'Your landlord drafted a letter', staff: 'AI draft of the written summary created', kind: 'routine' },
-  deadline_warning_sent: { tenant: 'A deadline is coming up', staff: 'Deadline warning sent', kind: 'deadline' },
-  deadline_breached: { tenant: 'Your landlord missed a deadline', staff: 'Deadline breached', kind: 'breached' },
+  ai_summary_drafted: { tenant: 'Your landlord drafted a letter', staff: 'AI draft of the letter created', kind: 'routine' },
+  deadline_warning_sent: { tenant: 'A time limit is coming up', staff: 'Reminder: a time limit is coming up', kind: 'deadline' },
+  deadline_breached: { tenant: 'Your landlord ran out of time on a step', staff: 'Time limit passed', kind: 'breached' },
   email_delivered: { tenant: 'An email was sent', staff: 'Email sent', kind: 'routine' },
   email_failed: { tenant: 'An email could not be sent', staff: 'Email not sent', kind: 'routine' },
-  escalation_pack_generated: { tenant: 'You made a pack to send to the Ombudsman', staff: 'Escalation pack generated', kind: 'routine' },
-  evidence_pack_exported: { tenant: 'The case history was downloaded', staff: 'Evidence pack exported', kind: 'routine' },
-  complaint_linked: { tenant: 'A complaint was linked to this report', staff: 'Complaint linked', kind: 'milestone', milestone: 'Complaint linked: reassessment prompted' },
+  escalation_pack_generated: { tenant: 'You made a pack to send to the Ombudsman', staff: 'Complaint pack made by the tenant', kind: 'routine' },
+  evidence_pack_exported: { tenant: 'The case history was downloaded', staff: 'Case history downloaded', kind: 'routine' },
+  complaint_linked: { tenant: 'A complaint was linked to this report', staff: 'Complaint linked', kind: 'milestone', milestone: 'Complaint: check the case again' },
   invite_revoked: { tenant: 'An invite to follow this case was cancelled', staff: 'Tenant invite cancelled', kind: 'routine' },
   invite_redeemed: { tenant: 'An invite to follow this case was used', staff: 'Tenant invite used', kind: 'routine' },
   organisation_created: { tenant: 'Your landlord was set up on HousingLedger', staff: 'Organisation set up', kind: 'routine' },
@@ -96,15 +97,15 @@ export const EVENT_COPY: Record<string, EventCopy> = {
 const FALLBACK_COPY: EventCopy = { tenant: 'The case was updated', staff: 'Case updated', kind: 'routine' };
 
 const CLASSIFICATION_TEXT: Record<string, string> = {
-  emergency: 'Assessed as an emergency hazard.',
-  significant: 'Assessed as a significant hazard.',
-  not_significant: 'Assessed as not significant. It will be handled as a normal repair.',
+  emergency: 'Treated as an emergency: the home must be made safe within 24 hours.',
+  significant: 'Treated as serious: a risk to health or safety.',
+  not_significant: 'Not serious. It will be handled as a normal repair.',
 };
 
 const CLASSIFICATION_NAME: Record<string, string> = {
   emergency: 'emergency',
-  significant: 'significant',
-  not_significant: 'not significant',
+  significant: 'serious',
+  not_significant: 'normal repair',
 };
 
 const COMPLAINT_STAGE_TEXT: Record<string, string> = {
@@ -165,24 +166,24 @@ function bodyFor(event: CaseEventView, audience: 'tenant' | 'staff'): string | u
   }
   if (event.eventType === 'reclassified') {
     const name = (c: unknown) => CLASSIFICATION_NAME[String(c)] ?? String(c);
-    const parts = [`Reclassified from ${name(p['from'])} to ${name(p['to'])}.`];
+    const parts = [`Changed from ${name(p['from'])} to ${name(p['to'])}.`];
     if (typeof p['reason'] === 'string' && p['reason']) parts.push(`Reason: “${p['reason']}”`);
     const overdue = Array.isArray(p['overdue_duties']) ? p['overdue_duties'].length : 0;
     if (overdue > 0) {
       parts.push(
         audience === 'staff'
-          ? `Deadlines count from the original report, so ${overdue} legal deadline${overdue === 1 ? ' was' : 's were'} already overdue.`
-          : 'Deadlines still count from when you first reported it.',
+          ? `Time limits still count from the first report, so ${overdue} ${overdue === 1 ? 'was' : 'were'} already late.`
+          : 'Time limits still count from when you first reported it.',
       );
     }
     return parts.join(' ');
   }
   if (event.eventType === 'case_owner_assigned') {
     if (audience !== 'staff') return undefined;
-    const parts = [p['previous_assignee_user_id'] ? 'The case owner was changed.' : 'The case has an owner.'];
+    const parts = [p['previous_assignee_user_id'] ? 'A different person is now in charge.' : 'Someone is now in charge of this case.'];
     const missed = Array.isArray(p['missed_duties']) ? p['missed_duties'].length : 0;
     if (p['after_missed_deadline'] === true) {
-      parts.push(`Changed after a missed deadline: ${missed} legal deadline${missed === 1 ? ' had' : 's had'} already passed.`);
+      parts.push(`This was after ${missed} time limit${missed === 1 ? ' had' : 's had'} already passed.`);
     }
     return parts.join(' ');
   }
@@ -190,14 +191,14 @@ function bodyFor(event: CaseEventView, audience: 'tenant' | 'staff'): string | u
     const stageName = COMPLAINT_STAGE_TEXT[String(p['stage'])] ?? String(p['stage']);
     const reference = typeof p['reference'] === 'string' ? p['reference'] : '';
     if (audience !== 'staff') return `A ${stageName} complaint (reference ${reference}) was linked to this report.`;
-    return `${stageName.charAt(0).toUpperCase()}${stageName.slice(1)} complaint, reference ${reference}, received ${TIME_FMT.format(new Date(String(p['receivedAt'])))}. Re-run triage or log a note on whether this changes the assessment.`;
+    return `${stageName.charAt(0).toUpperCase()}${stageName.slice(1)} complaint, reference ${reference}, received ${TIME_FMT.format(new Date(String(p['receivedAt'])))}. Check whether this changes how serious the problem is, and add a note.`;
   }
   if (event.eventType === 'email_delivered' || event.eventType === 'email_failed') {
     const sent = event.eventType === 'email_delivered';
     return emailBody(String(p['kind'] ?? ''), String(p['recipient'] ?? ''), sent, audience, p);
   }
   if (event.eventType === 'deadline_breached' && typeof p['description'] === 'string') {
-    return `${p['description']} was not done in time.`;
+    return `Not done in time: ${plainStep(String(p['ruleId'] ?? ''), p['description']).staff.toLowerCase()}.`;
   }
   return undefined;
 }
@@ -213,8 +214,8 @@ const GIVEN_METHOD_TEXT: Record<string, string> = {
 const EMAIL_KIND_TEXT: Record<string, string> = {
   new_report: 'New-report alert',
   report_receipt: 'Report receipt',
-  deadline_warning: 'Deadline warning',
-  deadline_breached: 'Missed-deadline alert',
+  deadline_warning: 'Time limit reminder',
+  deadline_breached: 'Time limit passed alert',
 };
 const EMAIL_RECIPIENT_TEXT: Record<string, { tenant: string; staff: string }> = {
   repairs_inbox: { tenant: "your landlord's repairs inbox", staff: 'the repairs inbox' },

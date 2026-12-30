@@ -7,7 +7,7 @@ hazards in tenants' homes, and prove they did it on time under **Awaab's Law**.
 - **Landlord staff** get a case list with deadlines worked out for them.
 - **Everything is recorded** with its date and time and can't be quietly edited later.
 
-> **Status:** working prototype, tested with fake data only. The deadline rules
+> **Status:** working prototype, hosted in London (AWS eu-west-2), tested with fake data only. The deadline rules
 > and the wording of the letters have not yet been checked by a housing lawyer.
 > Don't use it for real tenants until they have been.
 
@@ -40,7 +40,6 @@ hazards in tenants' homes, and prove they did it on time under **Awaab's Law**.
 ### What it doesn't do (yet)
 - Sign in with Microsoft for staff (for organisations that want staff to use their work accounts).
 - A board-level compliance report.
-- UK-only hosting: the test site runs in Sydney. Real data must wait for a London deployment.
 - Legal sign-off on the rules and letter wording.
 
 Plans and status: [`docs/product/ROADMAP.md`](docs/product/ROADMAP.md).

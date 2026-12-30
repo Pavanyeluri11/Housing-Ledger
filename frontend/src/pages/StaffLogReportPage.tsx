@@ -33,7 +33,7 @@ const STAFF_CATEGORY_LABELS: Record<HazardCategory, string> = {
   fire_explosion: 'Fire or explosion (including gas)',
   electrical: 'Electrical hazard',
   domestic_hygiene: 'Domestic hygiene, pests or refuse',
-  other_hhsrs: 'Other HHSRS hazard (emergency only)',
+  other_hhsrs: 'Something else dangerous (emergencies only)',
 };
 const CATEGORIES = Object.keys(HAZARD_CATEGORY_LABELS) as HazardCategory[];
 const REPORTER_ROLES = Object.keys(REPORTER_LABELS);
@@ -94,7 +94,7 @@ export function StaffLogReportPage({ orgId }: { orgId: string }) {
     e.preventDefault();
     const next: Record<string, string> = {};
     if (!propertyId) next['property'] = 'Choose the property';
-    if (!awarenessDate || Number.isNaN(awarenessDate.getTime())) next['awareness'] = 'Enter when the landlord became aware';
+    if (!awarenessDate || Number.isNaN(awarenessDate.getTime())) next['awareness'] = 'Enter when your organisation first heard about it';
     else if (awarenessDate.getTime() > Date.now() + 120_000) next['awareness'] = 'This cannot be in the future';
     if (!category) next['category'] = 'Choose the hazard';
     setErrors(next);
@@ -120,7 +120,7 @@ export function StaffLogReportPage({ orgId }: { orgId: string }) {
       navigate(`/cases/${result.caseId}`);
     } catch (err) {
       const message = err instanceof ApiError ? String(err.message) : 'We could not log this report. Please try again.';
-      if (/awarenessReason/.test(message)) setErrors({ reason: 'Say why this is being logged now. It was more than 1 working day ago, or before the property was added.' });
+      if (/awarenessReason/.test(message)) setErrors({ reason: 'Say why this is being recorded now. It was more than a working day ago, or before the property was added.' });
       setFormError(message);
       setSubmitting(false);
     }
@@ -135,8 +135,8 @@ export function StaffLogReportPage({ orgId }: { orgId: string }) {
         <div className="stack-2">
           <h1 className="s-h1">Log a report</h1>
           <p className="s-meta">
-            For a hazard reported by phone, letter, email, on a visit, by a contractor, a representative, a solicitor or the Ombudsman. The legal
-            deadlines start from when your organisation became aware.
+            For a problem reported by phone, letter, email, on a visit, by a contractor, a representative, a solicitor or the Ombudsman. The time
+            limits start from when your organisation first heard about it, not from when you type it in.
           </p>
         </div>
 
@@ -191,7 +191,7 @@ export function StaffLogReportPage({ orgId }: { orgId: string }) {
           </Field>
 
           <Field
-            label="When did we become aware?"
+            label="When did we first hear about it?"
             hint="Your local time. Use the time of the call, visit or letter, not the time you are typing this in."
             error={errors['awareness']}
           >
@@ -211,7 +211,7 @@ export function StaffLogReportPage({ orgId }: { orgId: string }) {
 
           <Field
             label="Why is it being logged now?"
-            hint="Needed if we became aware more than 1 working day ago. It is shown on the case record next to both times."
+            hint="Needed if we heard about it more than a working day ago. It is shown on the case next to both times."
             optional={!mayNeedReason}
             error={errors['reason']}
           >
@@ -238,7 +238,7 @@ export function StaffLogReportPage({ orgId }: { orgId: string }) {
           </div>
         </fieldset>
 
-        <Checkbox checked={isEmergency} onChange={setEmergency} hint="This records how it was reported. You still classify it on the case page.">
+        <Checkbox checked={isEmergency} onChange={setEmergency} hint="This records how it was reported. You decide how serious it is on the case page.">
           Reported as an emergency
         </Checkbox>
 
@@ -251,7 +251,7 @@ export function StaffLogReportPage({ orgId }: { orgId: string }) {
               <h2 className="emergency__title">This may be an emergency</h2>
             </div>
             <p className="emergency__strong">If anyone is in danger right now, tell them to call 999.</p>
-            <p>Emergency hazards must be investigated and made safe within 24 hours of when we became aware. Arrange attendance straight away.</p>
+            <p>Emergencies must be checked and made safe within 24 hours of when we first heard about them. Send someone straight away.</p>
           </section>
         )}
 

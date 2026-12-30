@@ -35,9 +35,9 @@ const STAFF_ACTIONS: Array<{ eventType: string; label: string; fromStates: strin
   { eventType: 'alt_accommodation_offered', label: 'Offer alternative accommodation', fromStates: ['summary_sent'] },
   // HL-001 supplementary preventative work (SPW). Begin / steps-taken can be
   // recorded alongside make-safe, so they are offered from several states.
-  { eventType: 'spw_begun', label: 'Record preventative work begun', fromStates: ['investigated', 'summary_sent', 'made_safe'] },
-  { eventType: 'spw_steps_taken', label: 'Record steps taken to begin preventative work', fromStates: ['investigated', 'summary_sent', 'made_safe'] },
-  { eventType: 'spw_completed', label: 'Record preventative work completed', fromStates: ['made_safe'] },
+  { eventType: 'spw_begun', label: 'Work to stop it coming back has started', fromStates: ['investigated', 'summary_sent', 'made_safe'] },
+  { eventType: 'spw_steps_taken', label: 'First steps taken towards work to stop it coming back', fromStates: ['investigated', 'summary_sent', 'made_safe'] },
+  { eventType: 'spw_completed', label: 'Work to stop it coming back is finished', fromStates: ['made_safe'] },
   { eventType: 'staff_responded', label: 'Respond to dispute', fromStates: ['disputed'] },
 ];
 
@@ -242,7 +242,7 @@ export function CaseDetailPage() {
                 <h2 className="panel-title">Next step</h2>
                 {caseDetail.nearestDueAt && (
                   <div className="stack-2">
-                    <p className="s-meta">Nearest legal deadline</p>
+                    <p className="s-meta">Next time limit</p>
                     <DeadlineCountdown dueAt={caseDetail.nearestDueAt} showBar />
                   </div>
                 )}
@@ -254,7 +254,7 @@ export function CaseDetailPage() {
                   <p className="s-meta">You have read-only access to this case.</p>
                 ) : caseDetail.state === 'reported' ? (
                   <div className="stack-3">
-                    <p className="s-meta">Classify this case. Each choice is recorded with the time and your name.</p>
+                    <p className="s-meta">How serious is this? Your choice is saved with the time and your name.</p>
                     <div className="btn-row" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
                       <button
                         type="button"
@@ -263,7 +263,7 @@ export function CaseDetailPage() {
                         disabled={Boolean(busyAction)}
                         onClick={() => void sendAction('classified', { classification: 'emergency' })}
                       >
-                        Emergency hazard
+                        Emergency (make safe within 24 hours)
                       </button>
                       <button
                         type="button"
@@ -271,19 +271,19 @@ export function CaseDetailPage() {
                         disabled={Boolean(busyAction)}
                         onClick={() => void sendAction('classified', { classification: 'significant' })}
                       >
-                        Significant hazard
+                        Serious (a risk to health or safety)
                       </button>
                       <button
                         type="button"
                         className="btn btn--secondary"
                         disabled={Boolean(busyAction)}
                         onClick={() => {
-                          if (window.confirm('Mark as not significant? This stops the Awaab\'s Law deadlines and handles it as a normal repair. You can correct it later, with a reason, until an investigation is logged.')) {
+                          if (window.confirm('Handle this as a normal repair? The Awaab\'s Law time limits will stop. You can change this later, with a reason, up until you record your check of the problem.')) {
                             void sendAction('classified', { classification: 'not_significant' });
                           }
                         }}
                       >
-                        Not significant
+                        Not serious (a normal repair)
                       </button>
                     </div>
                   </div>
@@ -473,7 +473,7 @@ export function CaseDetailPage() {
         {letters.length > 0 && (
           <section className="stack-4" aria-labelledby="letters-heading">
             <h2 className="t-h2" id="letters-heading">
-              {letters.length > 1 ? 'Your written summaries' : 'Your written summary'}
+              {letters.length > 1 ? 'Letters from your landlord' : 'Letter from your landlord'}
             </h2>
             {letters.map((e) => (
               <LetterView key={e.seq} event={e} audience="tenant" />

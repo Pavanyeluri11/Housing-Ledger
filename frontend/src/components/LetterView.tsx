@@ -25,7 +25,7 @@ export function LetterView({ event, audience }: { event: CaseEventView; audience
     <article className="card stack-3 letter" aria-labelledby={id}>
       <header className="stack-1">
         <h3 className="t-h3" id={id}>
-          {typeof p['subject'] === 'string' ? p['subject'] : 'Written summary'}
+          {typeof p['subject'] === 'string' ? p['subject'] : 'Letter about what your landlord found'}
         </h3>
         <p className="s-meta">
           Given {FMT.format(new Date(givenAt))}
@@ -48,7 +48,7 @@ function printLetter(text: string): void {
   const w = window.open('', '_blank', 'noopener=no,width=800,height=900');
   if (!w) return;
   const doc = w.document;
-  doc.title = 'Written summary';
+  doc.title = 'Letter about what your landlord found';
   const style = doc.createElement('style');
   style.textContent =
     'body{font:12pt/1.5 Georgia,serif;margin:2.5cm;color:#000}pre{white-space:pre-wrap;font:inherit;margin:0}' +

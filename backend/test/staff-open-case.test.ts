@@ -140,7 +140,7 @@ describe('POST /orgs/{orgId}/cases', () => {
     expect(table.all().filter((i) => i['entity_type'] === 'CASE' || i['entity_type'] === 'CASE_EVENT')).toHaveLength(0);
   });
 
-  it('with a reason it is accepted, and the timeline shows both "Landlord aware" and "Logged in HousingLedger"', async () => {
+  it('with a reason it is accepted, and the timeline shows both "first heard about it" and "Recorded in HousingLedger"', async () => {
     const { res, body } = await logReport(
       phoneReport({ awarenessAt: '2026-12-11T10:00:00.000Z', awarenessReason: 'Voicemail only found on Wednesday morning' }),
     );
@@ -158,8 +158,8 @@ describe('POST /orgs/{orgId}/cases', () => {
       logged_late: true,
     });
     const lines = awarenessLines(opened.payload);
-    expect(lines[0]).toMatch(/^Landlord aware: Fri,? 11 Dec 2026/);
-    expect(lines[1]).toMatch(/^Logged in HousingLedger: Wed,? 16 Dec 2026/);
+    expect(lines[0]).toMatch(/^Landlord first heard about it: Fri,? 11 Dec 2026/);
+    expect(lines[1]).toMatch(/^Recorded in HousingLedger: Wed,? 16 Dec 2026/);
   });
 
   it('awarenessAt in the future: 400', async () => {
@@ -266,10 +266,10 @@ describe('Link a tenant', () => {
 });
 
 describe('Day Zero label and validation helpers', () => {
-  it('a letter_of_claim case shows "Day Zero: letter of claim received"; other channels show "Landlord now aware"', () => {
-    expect(openingMilestone('letter_of_claim')).toBe('Day Zero: letter of claim received');
-    expect(openingMilestone('phone')).toBe('Landlord now aware');
-    expect(openingMilestone(undefined)).toBe('Landlord now aware');
+  it('a letter_of_claim case says a solicitor\'s letter started the time limits; other channels just say they start', () => {
+    expect(openingMilestone('letter_of_claim')).toBe("Solicitor's letter received: time limits start");
+    expect(openingMilestone('phone')).toBe('Time limits start');
+    expect(openingMilestone(undefined)).toBe('Time limits start');
   });
 
   it('isLoggedLate: within the first working day after awareness is fine; later needs a reason', () => {

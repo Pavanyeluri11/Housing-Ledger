@@ -109,7 +109,7 @@ covers how to work, and the traps already hit.
 - Both daily sweeps (auto-close and anchor) find every org themselves: `orgIdsForSweep()` in `db/org-store.ts` merges `listAllOrgIds()` (a paginated Query on GSI2, `GSI2PK = 'ORGLIST'`, `GSI2SK = 'ORG#<orgId>'`, written on the org META record by `createOrganisation`) with any `orgIds` still in the EventBridge input. New orgs need no config change and no redeploy (DECISIONS D20). `pilotOrgIds` is now optional and only adds extra ids. Never use a table Scan in app code for this.
 - **Orgs created before D20** have no `ORGLIST` entry. Run the one-off backfill (idempotent; dry run first, and only with the owner's go-ahead, since it writes to the live table):
   ```bash
-  export AWS_PROFILE=housingledger AWS_REGION=ap-southeast-2   # table name is fixed in infra/lib/data-construct.ts
+  export AWS_PROFILE=housingledger AWS_REGION=eu-west-2   # table name is fixed in infra/lib/data-construct.ts
   npx tsx scripts/backfill-org-index.ts --table housingledger --dry-run   # prints what it would add
   npx tsx scripts/backfill-org-index.ts --table housingledger             # writes; re-running changes nothing
   ```
@@ -155,8 +155,8 @@ Ask which AWS account to deploy to. Don't assume. Then go to **5a** (the existin
 
 #### 5a. The owner's existing account
 
-- AWS CLI profile: **`housingledger`**, region `ap-southeast-2`. If it doesn't exist on this machine yet, create it (section 6) and confirm the account ID with the user.
-- The stack is `HousingLedger-dev` in **ap-southeast-2 (Sydney)**, deployed with `allowNonUkRegion=true`, so fake data only.
+- AWS CLI profile: **`housingledger`**, region `eu-west-2` (London). If it doesn't exist on this machine yet, create it (section 6) and confirm the account ID with the user.
+- The stack is `HousingLedger-dev` in **eu-west-2 (London)**, deployed without `allowNonUkRegion` (DECISIONS.md D23). Deploy with `scripts/deploy-env.sh` (bash). The old Sydney stack is being removed; `DEPLOY_REGION=ap-southeast-2` targets it until then.
 - This account uses AWS's newer sign-up type, which is **locked to one region (Sydney)**. Anything created in another region fails with `AccessDenied ... explicit deny in a service control policy`. See `docs/BLOCKER-region.md`.
 
 #### 5b. A new AWS account

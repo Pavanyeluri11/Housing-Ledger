@@ -79,7 +79,7 @@ export function VerifyPanel({
         <div className="verify__body">
           <p className="verify__title">This record needs checking</p>
           <p className="verify__text">
-            Something in this record doesn't match what was originally saved. Download the evidence pack and contact HousingLedger support.
+            Something in this record doesn't match what was originally saved. Download the case history and contact HousingLedger support.
           </p>
           {audience === 'staff' && (
             <details className="verify__meta">
