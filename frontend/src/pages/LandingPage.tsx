@@ -2,8 +2,7 @@
  * Landing screen — PRD section 2: "At sign-up the user chooses a persona:
  * I'm a tenant or I'm a landlord / housing provider."
  *
- * Layout and copy follow HousingLedger Home.dc.html / HANDOFF.md. The case
- * sheet on the right is an illustration with made-up data: its countdown
+ * The case sheet on the right is an illustration with made-up data: its countdown
  * is live (relative to now, so it never goes stale). No request is made;
  * there is no real case behind it.
  */

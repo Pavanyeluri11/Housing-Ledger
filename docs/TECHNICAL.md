@@ -4,7 +4,7 @@ Everything the short [README](../README.md) leaves out: full feature details,
 architecture, repository layout, local run, deployment, API reference, how the
 tamper-evident record works, and troubleshooting.
 
-Related: [`MVP-plan.md`](../MVP-plan.md), [`DECISIONS.md`](DECISIONS.md), [`BLOCKER-region.md`](BLOCKER-region.md).
+Related: [`ROADMAP.md`](product/ROADMAP.md), [`DECISIONS.md`](DECISIONS.md).
 
 ---
 
@@ -99,7 +99,7 @@ frontend/   React 18 + Vite + TypeScript SPA
 local/      Local UAT harness: DynamoDB Local + MinIO in Docker, plus an HTTP shim
             that runs the real, unmodified Lambda handlers on :4000
 
-docs/       DECISIONS.md, BLOCKER-region.md
+docs/       TECHNICAL.md, DECISIONS.md, product/ (roadmap, strategy, research)
 ```
 
 ## Prerequisites
@@ -187,7 +187,7 @@ npx cdk bootstrap -c budgetAlertEmail=you@example.com -c region=<region> -c allo
 | `budgetAlertEmail` | **yes** | – | Receives AWS Budgets alerts. Also the default SES sender. |
 | `region` | no | `CDK_DEFAULT_REGION`, else `eu-west-2` | Target region |
 | `stage` | no | `dev` | `dev` or `prod` |
-| `allowNonUkRegion` | if region ≠ `eu-west-2` | – | Must be `true` to deploy outside London. **Fake data only** (UK GDPR; see `docs/BLOCKER-region.md`). |
+| `allowNonUkRegion` | if region ≠ `eu-west-2` | – | Must be `true` to deploy outside London. **Fake data only** (UK GDPR). |
 | `sesFromAddress` | no | `budgetAlertEmail` | Sender for notification emails. Must be SES-verified. |
 | `pilotOrgIds` | no | – | Optional. Comma-separated extra org IDs for the daily auto-close and anchor sweeps. You don't need it: the sweeps find every org themselves (DECISIONS D20). Orgs created before that change need the one-off backfill in AGENTS.md first |
 

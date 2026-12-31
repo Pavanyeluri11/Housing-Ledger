@@ -22,7 +22,7 @@ Research limits:
 **Fact (repo):**
 - The hazard list and rules cover only Phase 1: damp and mould as the only "significant" hazard, plus a fixed list of emergency types.
 - Cases can only be created by a tenant: `POST /cases` uses the tenant authorizer.
-- The app is deployed in Sydney with fake data only (`docs/BLOCKER-region.md`).
+- The app was deployed in Sydney with fake data only at the time (it moved to London on 30 Dec 2026).
 
 ---
 

@@ -13,14 +13,9 @@ export interface DataConstructProps {
   readonly stage: 'dev' | 'prod';
 }
 
-/**
- * Bucket names are global, so they carry the account and, outside the
- * original Sydney rehearsal stack, the region (London: ...-eu-west-2).
- * Sydney keeps its old names so that stack is not replaced while it winds down.
- */
+/** Bucket names are global, so they carry the account and the region. */
 function bucketNameFor(kind: 'uploads' | 'anchors', stage: string, stack: cdk.Stack): string {
-  const base = `housingledger-${kind}-${stage}-${stack.account}`;
-  return stack.region === 'ap-southeast-2' ? base : `${base}-${stack.region}`;
+  return `housingledger-${kind}-${stage}-${stack.account}-${stack.region}`;
 }
 
 export class DataConstruct extends Construct {

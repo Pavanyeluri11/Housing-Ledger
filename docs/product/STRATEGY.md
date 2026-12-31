@@ -151,7 +151,7 @@ Other terms:
 - **Pilot:** a 90-day paid pilot at £750, credited against year 1. **Inference:** a paid pilot filters out tyre-kickers and is below any sign-off threshold.
 - **Design partners:** the first three get the pilot free in exchange for fortnightly feedback calls and a reference.
 - **Read-only archive tier:** £500 a year after cancellation, so records stay verifiable. This supports the evidence-gravity moat.
-- **Unit economics (Inference):** AWS running cost at pilot scale was budgeted under $15 a month (MVP-plan section 1). The real costs are founder time, insurance, Cyber Essentials and legal review (**Unknown** amounts; get quotes).
+- **Unit economics (Inference):** AWS running cost at pilot scale was budgeted under $15 a month in the original product requirements. The real costs are founder time, insurance, Cyber Essentials and legal review (**Unknown** amounts; get quotes).
 - **Size of the prize (Inference):** 30 customers at an average of £6,000 is £180,000 a year, a viable solo business. Reaching 100 customers (£600,000) would need help with sales and support.
 - **Unknown:** willingness to pay. These prices are a hypothesis to test in interviews (question 4 below).
 
@@ -204,8 +204,7 @@ Other terms:
 3. **Legal liability for a wrong clock or a wrong template.**
    - **Inference:** a landlord who misses a deadline because the tool miscounted may blame the tool.
    - **Mitigation:** cite the source for every rule, get legal review of the rule set and template (owner decision; cost **Unknown**), put limitation-of-liability terms in place, and keep reminding users that clocks are maximums and that staff make the decisions [G1 section 4.1].
-4. **No UK hosting yet.**
-   - **Fact:** the account cannot deploy to eu-west-2 (`docs/BLOCKER-region.md`). No real data can be held until that is fixed.
+4. **UK hosting.** Resolved: the app has run in London (eu-west-2) since 30 Dec 2026 (DECISIONS.md D23).
    - **Fact:** every comparable G-Cloud listing states UK (or UK and EEA) data processing.
 5. **Data protection.** The product holds special-category health data (household health-risk flags) for vulnerable people. It needs a DPIA, a DPA with each landlord, ICO registration, and a decision on whether AI inference in non-UK EU regions is acceptable to buyers.
 6. **Solo-founder security assurance.**

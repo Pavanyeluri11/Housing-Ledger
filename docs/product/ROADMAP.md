@@ -287,12 +287,12 @@ HL-001 to HL-005 are specified in full. The rest are shorter and will need more 
 ### HL-006: Move hosting to the UK (eu-west-2) so real customers can use it
 - **Status:** deployed (2026-12-30, dev stack eu-west-2 without `allowNonUkRegion`; started empty; Sydney stack being removed; DECISIONS.md D23. Still open: Object Lock mode and retention for prod, SES production access, DPIA wording for EU AI processing)
 - **Why:**
-  - No real tenant data can be held until the stack runs in London. The current account is locked to Sydney (`docs/BLOCKER-region.md`).
+  - No real tenant data can be held until the stack runs in London. The account was first locked to Sydney.
   - Every comparable supplier on G-Cloud states UK, or UK and EEA, data processing [RESEARCH section 4.1].
   - UK GDPR transfer risk applies to health flags.
 - **For:** landlord admin, and the owner
 - **Build:**
-  - The owner creates a standard AWS account with eu-west-2 available (option 1 in BLOCKER-region).
+  - The owner opens up eu-west-2 on the account (done: advanced features on, London allowed in the region policy).
   - The build agent then follows AGENTS.md section 5b: bootstrap, Bedrock use-case form (owner), two-pass first deploy without `allowNonUkRegion`, SES production access request, and Budgets.
   - Run `scripts/verify-bedrock-residency.ts` at deploy, and record the EU destination regions in DECISIONS.
   - Make the Object Lock mode and retention decision for prod (D7).

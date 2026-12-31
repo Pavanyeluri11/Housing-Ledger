@@ -1,4 +1,4 @@
-/* HousingLedger theme v3 — "paper ledger" (HANDOFF.md / HousingLedger Home.dc.html).
+/* HousingLedger theme v3 — "paper ledger".
    Layered on top of styles.css (loaded after it). styles.css owns layout,
    density and the accessibility contract (52px tenant controls, urgency by
    shape + colour, focus ring, reduced motion); this file owns the visual

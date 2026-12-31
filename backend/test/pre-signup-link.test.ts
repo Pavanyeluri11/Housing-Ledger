@@ -5,7 +5,7 @@ import type { PreSignUpTriggerEvent } from 'aws-lambda';
 import { handler, cognito, USE_GOOGLE_MESSAGE } from '../src/handlers/pre-signup-link.js';
 
 const cognitoMock = mockClient(cognito);
-const POOL = 'ap-southeast-2_TEST';
+const POOL = 'eu-west-2_TEST';
 
 function event(
   triggerSource: PreSignUpTriggerEvent['triggerSource'],
@@ -14,7 +14,7 @@ function event(
 ): PreSignUpTriggerEvent {
   return {
     version: '1',
-    region: 'ap-southeast-2',
+    region: 'eu-west-2',
     userPoolId: POOL,
     userName,
     triggerSource,

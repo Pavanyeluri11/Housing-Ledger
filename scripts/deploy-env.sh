@@ -12,8 +12,7 @@
 # silently gets no org list. Refuse rather than deploy a broken context.
 [ -n "$BASH_VERSION" ] || { echo "deploy-env.sh: run with bash, not zsh"; return 1 2>/dev/null || exit 1; }
 
-# HL-006: the app lives in London (eu-west-2). DEPLOY_REGION=ap-southeast-2 targets the old
-# Sydney rehearsal stack (fake data only) until it is removed.
+# The app lives in London (eu-west-2). Any other DEPLOY_REGION is for fake data only.
 DEPLOY_REGION=${DEPLOY_REGION:-eu-west-2}
 export AWS_PROFILE=${AWS_PROFILE:-housingledger} AWS_REGION=$DEPLOY_REGION CDK_DEFAULT_REGION=$DEPLOY_REGION
 export CDK_DEFAULT_ACCOUNT=$(aws sts get-caller-identity --query Account --output text) || { echo "AWS sign-in expired: run aws login --profile $AWS_PROFILE"; return 1; }
@@ -21,8 +20,8 @@ export CDK_DEFAULT_ACCOUNT=$(aws sts get-caller-identity --query Account --outpu
 # The budget alert email must come from the live stack. A different value deletes the live subscription.
 subs(){ aws sns list-subscriptions --region "$1" --query "Subscriptions[?contains(TopicArn,'housingledger-budget-alerts')].Endpoint|[0]" --output json | python3 -I -c "import json,sys;print(json.load(sys.stdin) or '')"; }
 EMAIL=$(subs "$DEPLOY_REGION")
-# First deploy in a new region: no subscription there yet, so take the address from the Sydney stack.
-if [ -z "$EMAIL" ] && [ "$DEPLOY_REGION" != ap-southeast-2 ]; then EMAIL=$(subs ap-southeast-2); fi
+# First deploy in a new account or region: no subscription yet, so pass BUDGET_ALERT_EMAIL.
+if [ -z "$EMAIL" ] && [ -n "$BUDGET_ALERT_EMAIL" ]; then EMAIL=$BUDGET_ALERT_EMAIL; fi
 case "$EMAIL" in *[[:space:]]*|None*|"") echo "email lookup failed: stop"; return 1;; *@*) echo "email ok";; esac
 
 # Frontend settings come from the live stack's outputs (Vite prefers these over frontend/.env).
@@ -42,7 +41,7 @@ if [ -n "$PILOT_ORG_IDS" ] || [ "$RULE" = None ] || [ -z "$RULE" ]; then PILOT=$
 else PILOT=$(aws events list-targets-by-rule --rule "$RULE" --query 'Targets[0].Input' --output text | python3 -I -c "import json,sys;print(','.join(json.load(sys.stdin).get('orgIds',[])))"); fi
 
 CTX=(-c "budgetAlertEmail=$EMAIL" -c "region=$CDK_DEFAULT_REGION")
-# Only the old Sydney rehearsal stack needs the non-UK override (fake data only).
+# Outside London the UK guard needs the override (fake data only).
 if [ "$DEPLOY_REGION" != eu-west-2 ]; then CTX+=(-c allowNonUkRegion=true); fi
 # D22: Google sign-in, using the Secrets Manager secret NAME (never its values). Set GOOGLE_OAUTH_SECRET= (empty) to turn it off.
 GOOGLE_OAUTH_SECRET=${GOOGLE_OAUTH_SECRET-housingledger/dev/google-oauth}

@@ -378,15 +378,13 @@ shared computer does not sign the next person straight back in.
 **What.** `HousingLedger-dev` now runs in eu-west-2, deployed without the
 `allowNonUkRegion` override, so the UK guard in `infra/bin/app.ts` passes on
 its own. London started empty (owner's choice): no data was copied from
-Sydney, which only ever held fake data. The Sydney stack is removed once the
-owner has checked London.
+Sydney, which only ever held fake data.
 
 **Names that had to change.** Bucket names and CloudFront access-control
 names are global, so the London ones carry the region
 (`housingledger-uploads-dev-<account>-eu-west-2`). Sign-in domains are
-`housingledger-tenant-dev-uk` and `housingledger-staff-dev-uk`. Sydney keeps its
-old names so it isn't replaced while it winds down. Once Sydney is gone these
-special cases can be removed.
+`housingledger-tenant-dev-uk` and `housingledger-staff-dev-uk`. The Sydney stack
+was removed on 30 Dec 2026, and the code no longer has any Sydney special cases.
 
 **AI.** Bedrock uses the `eu.` Haiku 4.5 inference profile, which routes only
 between EU regions (including eu-west-2). There is no UK-only profile. UK GDPR

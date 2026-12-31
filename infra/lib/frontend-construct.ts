@@ -32,16 +32,12 @@ export class FrontendConstruct extends Construct {
 
     this.distribution = new cloudfront.Distribution(this, 'Distribution', {
       defaultBehavior: {
-        // CloudFront is global, so this name must differ from the Sydney
-        // stack's auto-generated one; Sydney keeps its original setting.
-        origin:
-          cdk.Stack.of(this).region === 'ap-southeast-2'
-            ? origins.S3BucketOrigin.withOriginAccessControl(this.bucket)
-            : origins.S3BucketOrigin.withOriginAccessControl(this.bucket, {
-                originAccessControl: new cloudfront.S3OriginAccessControl(this, 'SiteOac', {
-                  originAccessControlName: `housingledger-site-${props.stage}-${cdk.Stack.of(this).region}`,
-                }),
-              }),
+        // CloudFront is global, so the access-control name carries the region.
+        origin: origins.S3BucketOrigin.withOriginAccessControl(this.bucket, {
+          originAccessControl: new cloudfront.S3OriginAccessControl(this, 'SiteOac', {
+            originAccessControlName: `housingledger-site-${props.stage}-${cdk.Stack.of(this).region}`,
+          }),
+        }),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
       },

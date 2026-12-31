@@ -13,14 +13,14 @@ questions.
 
 Read, in this order:
 - `README.md`: what the product does today.
-- `MVP-plan.md`: the original product spec. Note its open questions (section 14).
-- `docs/DECISIONS.md` and `docs/BLOCKER-region.md`: past choices and the hosting constraint.
+- `docs/product/ROADMAP.md`: what's built, what's next and what was dropped.
+- `docs/DECISIONS.md`: past choices and the reasons for them.
 - `AGENTS.md`: how features get built and deployed.
 - Skim `backend/src/handlers/` and `frontend/src/pages/` to see what is really built, not just planned.
 
 Facts to keep in mind:
 - Today it is a two-sided app: tenants report hazards, landlords get a case queue with an Awaab's Law deadline clock, every action goes into a tamper-evident hash-chained ledger, and there are three AI helpers (photo check, staff report summary, written-summary draft).
-- It is deployed in AWS Sydney with **fake data only**. Real UK tenant data needs `eu-west-2` (London), which the current AWS account can't use. Any plan involving real customers has to deal with this first.
+- It is hosted in AWS London (`eu-west-2`). Before real tenants use it, the deadline rules and letter wording need a legal check, and a DPIA is needed.
 - It is built and run by one person. Favour plans a solo founder can carry out, and say when something needs people, partners or money.
 
 **Target customer (set by the owner): housing associations and councils**,

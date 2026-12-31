@@ -26,13 +26,11 @@ export class HousingLedgerStack extends cdk.Stack {
     // ordering intent, though CloudFormation itself has no cross-resource
     // creation-order guarantee here (budgets/alarms have no dependency on
     // the resources they monitor).
-    // Budgets are account-wide. The London stack owns the budgets; the Sydney
-    // rehearsal stack keeps its existing one until it is removed.
-    const isSydney = this.region === 'ap-southeast-2';
+    // Budgets are account-wide; this stack owns them.
     new CostGuardrailsConstruct(this, 'CostGuardrails', {
       alertEmail: props.budgetAlertEmail,
-      includeUsageBeforeCreditsBudget: !isSydney,
-      ...(isSydney ? {} : { budgetName: `housingledger-monthly-${this.region}` }),
+      includeUsageBeforeCreditsBudget: true,
+      budgetName: `housingledger-monthly-${this.region}`,
     });
 
     // HL-016: the SES sender identity. Creating it makes AWS email the

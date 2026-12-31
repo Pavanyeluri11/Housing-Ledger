@@ -5,8 +5,8 @@ covers how to change the code safely, check it, and deploy it to AWS, either
 the owner's existing account or a new one they ask for.
 
 Read `README.md` for what the product does and `docs/DECISIONS.md` for why
-it's built this way. `MVP-plan.md` is the full product spec. This file
-covers how to work, and the traps already hit.
+it's built this way. `docs/product/ROADMAP.md` lists what's built and
+what's next. This file covers how to work, and the traps already hit.
 
 ---
 
@@ -156,8 +156,8 @@ Ask which AWS account to deploy to. Don't assume. Then go to **5a** (the existin
 #### 5a. The owner's existing account
 
 - AWS CLI profile: **`housingledger`**, region `eu-west-2` (London). If it doesn't exist on this machine yet, create it (section 6) and confirm the account ID with the user.
-- The stack is `HousingLedger-dev` in **eu-west-2 (London)**, deployed without `allowNonUkRegion` (DECISIONS.md D23). Deploy with `scripts/deploy-env.sh` (bash). The old Sydney stack is being removed; `DEPLOY_REGION=ap-southeast-2` targets it until then.
-- This account uses AWS's newer sign-up type, which is **locked to one region (Sydney)**. Anything created in another region fails with `AccessDenied ... explicit deny in a service control policy`. See `docs/BLOCKER-region.md`.
+- The stack is `HousingLedger-dev` in **eu-west-2 (London)**, deployed without `allowNonUkRegion` (DECISIONS.md D23). Deploy with `scripts/deploy-env.sh` (bash); it does Steps 2 and 3 for you (see section 9).
+- The account uses AWS's newer sign-up type with advanced features on. A region policy (SCP "RegionFloor") allows only some regions; London is allowed. Anything in a blocked region fails with `AccessDenied ... explicit deny in a service control policy`.
 
 #### 5b. A new AWS account
 
@@ -187,7 +187,7 @@ Ask which AWS account to deploy to. Don't assume. Then go to **5a** (the existin
 ```bash
 export AWS_PROFILE=<profile>               # housingledger for the existing account
 export CDK_DEFAULT_ACCOUNT=<account-id>
-export CDK_DEFAULT_REGION=<region>         # ap-southeast-2 for the existing account
+export CDK_DEFAULT_REGION=<region>         # eu-west-2 for the existing account
 ```
 
 For an **existing stack**, get the budget alert email from what's already deployed. **Never guess it.** A different value deletes the live email subscription; `cdk diff` shows this as `[-] AWS::SNS::Subscription ... destroy`.
@@ -226,14 +226,14 @@ grep -c "$(echo $VITE_API_BASE_URL | cut -d/ -f3)" frontend/dist/assets/index-*.
 
 ```bash
 cd infra
-CTX=(-c "budgetAlertEmail=$EMAIL" -c "region=$CDK_DEFAULT_REGION" -c allowNonUkRegion=true)
+CTX=(-c "budgetAlertEmail=$EMAIL" -c "region=$CDK_DEFAULT_REGION")   # add -c allowNonUkRegion=true outside eu-west-2
 npx cdk diff "${CTX[@]}"          # show the user what will change
 npx cdk deploy "${CTX[@]}" --require-approval never --outputs-file cdk-outputs.json
 ```
 
 Read the diff before deploying. Stop and ask the user if it **deletes** (`[-]`) or **replaces** a DynamoDB table, an S3 bucket, a user pool or an SNS subscription. Replacing the `Custom::CDKBucketDeployment` is normal; that's how the site files get uploaded.
 
-Leave out `allowNonUkRegion=true` only when deploying to `eu-west-2`.
+Add `allowNonUkRegion=true` only when deploying outside `eu-west-2` (fake data only).
 
 `CTX` is an array because zsh (the macOS default) does not split an unquoted `$CTX` into words. A plain string is passed as one argument and trips the UK-region guard.
 
@@ -275,7 +275,7 @@ Tell the user what you verified and what you couldn't. A full signed-in run-thro
 | Bedrock: `The provided model identifier is invalid` | The model profile (`eu.`, `au.`, `us.`) doesn't match the region it's called from | `infra/lib/bedrock-model.ts` maps region to profile. Add the region there |
 | Bedrock: `Model use case details have not been submitted` | One-time Anthropic form not submitted for this account | The user submits it in the Bedrock console |
 | Bedrock: `Your account is currently being verified` | Brand-new account | Wait up to about 2 hours |
-| `AccessDenied ... explicit deny in a service control policy` | This account type is locked to one region | Deploy only to the account's assigned region |
+| `AccessDenied ... explicit deny in a service control policy` | The account's region policy blocks that region | Deploy to eu-west-2, or ask the owner to allow the region |
 | `AccessDenied` on `dynamodb:UpdateItem`/`DeleteItem`, or an invite wrongly says "used its maximum number of times" | App code used `UpdateCommand`/`DeleteCommand`, which IAM denies | Read and re-`Put` the item (section 3, step 4) |
 | `AccessDeniedException` on `dynamodb:GetItem` at runtime | Handler given `grantTable: 'write'` but it reads first | Use `'readwrite'` |
 | `Dynamic require of 'node:https' is not supported` | Lambda bundled as ESM | Keep `format: CJS` in `lambda-factory.ts` |
@@ -293,3 +293,32 @@ Tell the user what you verified and what you couldn't. A full signed-in run-thro
 
 - Remote: `git@github.com:Pavanyeluri11/Housing-Ledger.git`, branch `main`.
 - Before every commit, run `git status` and check that `.env`, `cdk-outputs.json`, `cdk.out/` and `.claude/` aren't listed.
+
+---
+
+## 9. Where things stand (update this when it changes)
+
+Last updated 2026-12-31.
+
+**Live:** one stack, `HousingLedger-dev`, in eu-west-2, AWS profile `housingledger`. Sydney is fully removed. Deploy with:
+
+```bash
+bash -c 'source scripts/deploy-env.sh && npm run build --workspace frontend && cd infra && npx cdk diff --strict "${CTX[@]}"'
+bash -c 'source scripts/deploy-env.sh && npm run build --workspace frontend && cd infra && npx cdk deploy "${CTX[@]}" --require-approval never --outputs-file cdk-outputs.json'
+```
+
+**Built and deployed:** HL-001, 002, 005, 006, 007, 008, 009, 011, 015, 016, 017, plus Google sign-in (D22), everyday wording everywhere (D24) and the redesigned case history PDF with photos.
+
+**Roadmap:** HL-003, 004, 013 and 014 are `proposed` (the owner approves them). HL-010 is parked; HL-012 is dropped.
+
+**Product direction (owner):** a useful, simple app for tenants and housing staff, not a technical one. Drop features that don't help users. Every screen, email and the PDF use everyday words (D24); no legal or technical jargon.
+
+**Owner to-dos (not code):**
+- Rotate the Google sign-in client secret (in Secrets Manager `housingledger/dev/google-oauth`, eu-west-2), and keep the `-uk` sign-in domains in the Google client's redirect URIs.
+- SES is in the sandbox: verify each recipient address in the SES console, or request production access.
+- Before real tenants: legal check of the rules and letter wording, a DPIA (mention AI processing in EU regions), and the prod Object Lock mode and retention (D7).
+
+**Spend:** the account runs on AWS credits. Budgets alert on usage before credits ($10 and $25) and after credits. Keep new features on pay-per-use services.
+
+**Known gaps:** Microsoft sign-in for staff; API throttling, a locked-down CORS origin and WAF before launch; `npm run lint` has no config.
+

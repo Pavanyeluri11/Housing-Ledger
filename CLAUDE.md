@@ -1,3 +1,16 @@
+# HousingLedger: start here
+
+**Read [`AGENTS.md`](AGENTS.md) before doing anything.** It is the project's
+memory: how to build, test and deploy, the traps already hit, and (section 9)
+where things stand today. Keep section 9 up to date when you finish a piece of
+work, so the next session can pick up from there on any machine.
+
+- What the product does: [`README.md`](README.md). Why it's built this way: [`docs/DECISIONS.md`](docs/DECISIONS.md). What's next: [`docs/product/ROADMAP.md`](docs/product/ROADMAP.md).
+- The owner wants a simple, useful app for tenants and housing staff, in everyday words. Don't add technical features users don't need.
+- Ask before deploying, and before anything that costs money or deletes data.
+- Never commit secrets, `.env`, `cdk-outputs.json`, account IDs, emails or API URLs.
+- Git remote: `git@github.com:Pavanyeluri11/Housing-Ledger.git` (SSH), branch `main`.
+
 <!-- BEGIN AWS Agent Toolkit rules -->
 # AWS Guidance for the new AWS experience
 

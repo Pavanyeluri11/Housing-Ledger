@@ -3,9 +3,8 @@
  *
  * Claude Haiku 4.5 is invoked through a cross-region inference profile, and
  * a profile ID only works when called from a region inside its geography.
- * The original code hard-coded the "eu." profile, which Bedrock rejects with
- * "The provided model identifier is invalid" when called from
- * ap-southeast-2 — so every AI call in the Sydney rehearsal stack failed.
+ * A hard-coded profile fails with "The provided model identifier is
+ * invalid" when the stack is deployed to a region outside its geography.
  *
  * Data residency (DECISIONS.md D4): the profile keeps inference inside the
  * same geography as the stack. "au." routes only between Sydney and

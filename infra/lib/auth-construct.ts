@@ -173,9 +173,8 @@ export class AuthConstruct extends Construct {
       return { client, oauth: { domain, host } };
     };
 
-    // Sign-in domain names. London (the real home) gets "-uk"; the Sydney
-    // rehearsal stack keeps its original names while it winds down.
-    const suffix = cdk.Stack.of(this).region === 'ap-southeast-2' ? '' : '-uk';
+    // Sign-in domain names are global, so they carry "-uk".
+    const suffix = '-uk';
     const tenant = setUp('tenant', this.tenantPool, 'housingledger-tenant-web', `housingledger-tenant-${props.stage}${suffix}`);
     this.tenantPoolClient = tenant.client;
     this.tenantOAuth = tenant.oauth;
