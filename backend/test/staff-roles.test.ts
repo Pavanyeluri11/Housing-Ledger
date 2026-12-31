@@ -155,7 +155,7 @@ describe('a viewer gets 403 on every write route, and nothing is written', () =>
     ['/orgs/{orgId}/staff/{userId}/role', () => setStaffRole.handler(v({ orgId: 'org-a', userId: 'staff-a' }, { role: 'viewer' }))],
     ['/cases/{caseId}/events', (caseId) => addCaseEvent.handler(v({ caseId }, { eventType: 'comment_added', payload: { text: 'x' } }))],
     ['/cases/{caseId}/owner', (caseId) => assignOwner.handler(v({ caseId }, { assigneeUserId: 'staff-a' }))],
-    ['/cases/{caseId}/attachments/presign', (caseId) => presign.handler(v({ caseId }, { mimeType: 'image/jpeg' }))],
+    ['/cases/{caseId}/attachments/presign', (caseId) => presign.handler(v({ caseId }, { mimeType: 'image/jpeg', checksumSha256: 'A'.repeat(43) + '=' }))],
     ['/cases/{caseId}/attachments/confirm', (caseId) => confirm.handler(v({ caseId }, { attachmentId: 'a', s3Key: 'k', mimeType: 'image/jpeg' }))],
     ['/cases/{caseId}/attachments/{attachmentId}/ai-check', (caseId) => aiPhoto.handler(v({ caseId, attachmentId: 'a' }, undefined, { s3Key: 'k', mimeType: 'image/jpeg' }))],
     ['/cases/{caseId}/ai-summary', (caseId) => aiSummary.handler(v({ caseId }))],

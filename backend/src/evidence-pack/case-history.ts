@@ -59,6 +59,33 @@ export interface HistoryFile {
   readonly name: string;
   /** When the file was added to the case (ISO), if known. */
   readonly addedAt: string | undefined;
+  readonly kind?: 'photo' | 'document';
+  /** The seq of the `attachment_added` event, so the timeline can show the photo. */
+  readonly addedAtSeq?: number | undefined;
+}
+
+/** How a timeline entry is drawn: its dot colour in the PDF. */
+export type StoryTone = 'start' | 'normal' | 'good' | 'bad';
+
+export interface StoryEntry {
+  /** "14 Dec 2026, 09:05" (kept for tests and plain lists). */
+  readonly when: string;
+  readonly date: string;
+  readonly time: string;
+  /** "Tenant", "Landlord" or "HousingLedger". */
+  readonly who: string;
+  readonly tone: StoryTone;
+  readonly text: string;
+  /** The photo or document this entry added, by its name in the pack. */
+  readonly fileName?: string;
+}
+
+export interface HistoryFileRow {
+  readonly name: string;
+  readonly added: string;
+  readonly kind: 'photo' | 'document';
+  /** "the tenant" / "the landlord", when known. */
+  readonly addedBy?: string;
 }
 
 export interface CaseHistoryInput {
@@ -90,10 +117,12 @@ export interface CaseHistory {
   readonly warnings: readonly string[];
   readonly dutyNotes: readonly string[];
   readonly duties: readonly HistoryDutyRow[];
-  readonly story: readonly { readonly when: string; readonly text: string }[];
+  readonly story: readonly StoryEntry[];
   readonly letters: readonly { readonly heading: string; readonly inShort: readonly string[]; readonly lines: readonly string[] }[];
-  readonly files: readonly { readonly name: string; readonly added: string }[];
+  readonly files: readonly HistoryFileRow[];
   readonly missing: readonly string[];
+  /** Counts for the "at a glance" boxes. */
+  readonly glance: { readonly done: number; readonly late: number; readonly open: number; readonly photos: number; readonly documents: number };
   readonly about: readonly string[];
 }
 
@@ -177,6 +206,23 @@ function letterInShort(e: { event_type: string; at: string; payload: Readonly<Re
   }
   lines.push(`Sent to the tenant${how ? ` ${how}` : ''} on ${ukDateTime(given)}.`);
   return lines;
+}
+
+const GOOD_EVENTS = new Set(['made_safe', 'further_works_done', 'spw_completed', 'tenant_confirmed', 'alt_accommodation_offered']);
+const BAD_EVENTS = new Set(['deadline_breached', 'tenant_disputed']);
+const START_EVENTS = new Set(['submitted', 'case_opened']);
+
+function toneOf(e: CaseEvent): StoryTone {
+  if (START_EVENTS.has(e.event_type)) return 'start';
+  if (BAD_EVENTS.has(e.event_type)) return 'bad';
+  if (GOOD_EVENTS.has(e.event_type)) return 'good';
+  return 'normal';
+}
+
+function whoLabel(e: CaseEvent): string {
+  if (e.actor_role === 'tenant') return 'Tenant';
+  if (e.actor_role === 'system') return 'HousingLedger';
+  return 'Landlord';
 }
 
 function actorName(e: CaseEvent): string {
@@ -329,11 +375,20 @@ export function buildCaseHistory(input: CaseHistoryInput): CaseHistory {
     };
   });
 
-  const story: { when: string; text: string }[] = [];
+  const fileBySeq = new Map<number, HistoryFile>();
+  for (const f of input.files) if (f.addedAtSeq !== undefined) fileBySeq.set(f.addedAtSeq, f);
+  const eventBySeq = new Map(input.events.map((e) => [e.seq, e]));
+
+  const story: StoryEntry[] = [];
   const letters: { heading: string; inShort: string[]; lines: string[] }[] = [];
   for (const e of input.events) {
     const text = storySentence(e);
-    if (text) story.push({ when: ukDateTime(e.at), text });
+    if (text) {
+      const file = e.event_type === 'attachment_added' ? fileBySeq.get(e.seq) : undefined;
+      const full = ukDateTime(e.at);
+      const [date, time] = full.includes(', ') ? full.split(', ') : [full, ''];
+      story.push({ when: full, date: date!, time: time!, who: whoLabel(e), tone: toneOf(e), text, ...(file ? { fileName: file.name } : {}) });
+    }
     if (e.event_type === 'summary_sent' || e.event_type === 'works_completed_notice') {
       const letter = typeof e.payload['summary'] === 'string' ? e.payload['summary'] : undefined;
       if (letter) {
@@ -354,8 +409,23 @@ export function buildCaseHistory(input: CaseHistoryInput): CaseHistory {
     duties,
     story,
     letters,
-    files: input.files.map((f) => ({ name: f.name, added: f.addedAt ? ukDateTime(f.addedAt) : '-' })),
+    files: input.files.map((f): HistoryFileRow => {
+      const by = f.addedAtSeq === undefined ? undefined : eventBySeq.get(f.addedAtSeq);
+      return {
+        name: f.name,
+        added: f.addedAt ? ukDateTime(f.addedAt) : '-',
+        kind: f.kind ?? (/\.(jpe?g|png|heic)$/i.test(f.name) ? 'photo' : 'document'),
+        ...(by ? { addedBy: actorName(by).toLowerCase() } : {}),
+      };
+    }),
     missing: input.missingFiles.map((m) => m.split('/').pop() ?? m),
+    glance: {
+      done: duties.filter((d) => d.outcome === 'Done in time').length,
+      late: duties.filter((d) => d.missed).length,
+      open: duties.filter((d) => d.outcome === 'Not due yet').length,
+      photos: input.files.filter((f) => (f.kind ?? 'photo') === 'photo').length,
+      documents: input.files.filter((f) => f.kind === 'document').length,
+    },
     about: [
       'Each step in this case was written down, with the date and time, as it happened. Once something is written down it cannot be changed or deleted. New steps can only be added.',
       'The download this document came in also has a folder called technical-proof. A lawyer or expert can use it to confirm nothing has been changed. You do not need it to read this document.',

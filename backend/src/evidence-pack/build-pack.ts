@@ -25,8 +25,8 @@ import { zipSync, type Zippable } from 'fflate';
 import type { CaseEvent } from '../domain/types.js';
 import type { DutyRow } from './duty-table.js';
 import { ENDEAVOURS_NOTE } from './duty-table.js';
-import { renderEvidencePdf } from './pdf.js';
-import { buildCaseHistory, londonDateString } from './case-history.js';
+import { renderEvidencePdf, type PdfImage } from './pdf.js';
+import { buildCaseHistory, londonDateString, type HistoryFile } from './case-history.js';
 import { verifyChain } from '../ledger/hash-chain.js';
 
 export const PACK_SCHEMA_VERSION = 'housingledger-evidence-pack-v2';
@@ -194,7 +194,8 @@ export async function buildEvidencePack(input: PackInput): Promise<BuiltPack> {
   );
 
   const missingAttachments: string[] = [];
-  const historyFiles: { name: string; addedAt: string | undefined }[] = [];
+  const historyFiles: HistoryFile[] = [];
+  const pdfImages = new Map<string, PdfImage>();
   const sortedAttachments = [...input.attachments].sort((a, b) => (a.addedAtSeq ?? Infinity) - (b.addedAtSeq ?? Infinity) || a.attachmentId.localeCompare(b.attachmentId));
   const counters = { photo: 0, document: 0 };
   for (const a of sortedAttachments) {
@@ -204,11 +205,12 @@ export async function buildEvidencePack(input: PackInput): Promise<BuiltPack> {
     counters[kind]++;
     const name = attachmentName(kind, addedAt ? londonDateString(addedAt) : 'undated', counters[kind], ext);
     const path = `${ATTACHMENT_DIR}/${name}`;
-    historyFiles.push({ name, addedAt });
+    historyFiles.push({ name, addedAt, kind, addedAtSeq: a.addedAtSeq });
     if (!a.bytes) {
       missingAttachments.push(path);
       continue;
     }
+    if (kind === 'photo') pdfImages.set(name, { mime: a.mime, bytes: a.bytes });
     add(path, a.bytes, { role: 'attachment', attachmentId: a.attachmentId, mime: a.mime }, false);
   }
 
@@ -229,7 +231,7 @@ export async function buildEvidencePack(input: PackInput): Promise<BuiltPack> {
     files: historyFiles,
     missingFiles: missingAttachments,
   });
-  const pdfBytes = await renderEvidencePdf(history, { caseRef: input.caseRef, generatedAt: input.generatedAt }, input.collectPdfText);
+  const pdfBytes = await renderEvidencePdf(history, { caseRef: input.caseRef, generatedAt: input.generatedAt }, input.collectPdfText, pdfImages);
   add('timeline.pdf', pdfBytes, { role: 'pdf' }, false);
   add(`${PROOF}/verify.html`, utf8(input.verifierHtml), { role: 'verifier' }, true);
   add(`${PROOF}/README.txt`, utf8(technicalReadme(input)), { role: 'readme' }, true);

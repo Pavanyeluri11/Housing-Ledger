@@ -246,7 +246,6 @@ export function SiteFooter() {
       <div className="site-footer__inner">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
           <img src="/logo.svg" alt="HousingLedger" className="site-footer__logo" width="137" height="20" />
-          Test environment with made-up data only
         </span>
         <span>Factual information, not legal advice</span>
       </div>

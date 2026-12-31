@@ -11,6 +11,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
+import { uploadCaseFile } from '../lib/upload';
 import { Field, Checkbox, ErrorSummary } from '../components/Field';
 import { HazardIcon } from '../components/HazardIcon';
 import { HAZARD_CATEGORY_LABELS, type HazardCategory } from '../lib/types';
@@ -81,9 +82,7 @@ export function StaffLogReportPage({ orgId }: { orgId: string }) {
   async function uploadAttachment(caseId: string, file: File): Promise<boolean> {
     try {
       const mimeType = file.type || 'application/octet-stream';
-      const presign = await api.post<{ attachmentId: string; s3Key: string; uploadUrl: string }>(`/cases/${caseId}/attachments/presign`, { mimeType });
-      await fetch(presign.uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': mimeType } });
-      await api.post(`/cases/${caseId}/attachments/confirm`, { attachmentId: presign.attachmentId, s3Key: presign.s3Key, mimeType });
+      await uploadCaseFile(caseId, file, mimeType);
       return true;
     } catch {
       return false;

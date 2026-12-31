@@ -17,6 +17,7 @@ import { computeDeadlines } from '../src/clock/rule-engine.js';
 import { AWAAB_PHASE_2_R2_RULE_SET } from '../src/clock/rule-sets/awaab-phase-2-r2.js';
 import { loadFallbackHolidaySet } from '../src/clock/bank-holidays.js';
 import { VERIFIER_HTML } from '../src/evidence-pack/verifier-html.generated.js';
+import { jpegOrientation } from '../src/evidence-pack/pdf.js';
 import type { CaseEvent, CaseEventInput, CaseEventType } from '../src/domain/types.js';
 // @ts-expect-error: plain JS module shared with the browser page (no type declarations).
 import * as verifier from '../../verifier/verifier-core.mjs';
@@ -266,6 +267,37 @@ describe('HL-008 plain-English pack', () => {
     for (const jargon of [/significant hazard/i, /supplementary/i, /preventative/i, /statutory/i, /\bduty\b/i, /\bduties\b/i, /classif/i, /triage/i, /\bsection \d/i, /HHSRS/i, /became aware/i, /written summary/i, /investigat/i]) {
       expect(ours, String(jargon)).not.toMatch(jargon);
     }
+  });
+
+  it('draws JPEG and PNG photos into the PDF, in the timeline and the gallery', async () => {
+    // A real 1x1 PNG: pdf-lib can embed it, so the PDF gains an image.
+    const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+    const events = chain(STEPS.map((s) => (s.event_type === 'attachment_added' ? { ...s, payload: { ...s.payload, sha256: sha(png), mime: 'image/png', size: png.length } } : s)));
+    const drawn: string[] = [];
+    const pack = await buildEvidencePack(packInput({ events, attachments: [{ attachmentId: 'att-1', mime: 'image/png', addedAtSeq: 1, bytes: png }], collectPdfText: drawn }));
+    const pdf = (await readZip(pack.zip)).get('timeline.pdf')!;
+    expect(text(pdf)).toMatch(/\/Subtype \/Image/);
+    // The name appears under the photo in the timeline and in the gallery.
+    expect(drawn.filter((t) => t === '2026-12-14 photo 1.png').length).toBe(2);
+    expect(drawn.join('\n')).not.toMatch(/cannot be shown here/);
+  });
+
+  it('a photo the PDF cannot draw (e.g. HEIC) gets a note pointing to the original file', async () => {
+    const drawn: string[] = [];
+    const pack = await buildEvidencePack(packInput({ collectPdfText: drawn }));
+    expect(text((await readZip(pack.zip)).get('timeline.pdf')!)).not.toMatch(/\/Subtype \/Image/);
+    expect(drawn.join(' ')).toMatch(/cannot be shown here\. Open it from the photos-and-documents folder/);
+  });
+
+  it('reads the orientation of a sideways phone photo so it is drawn upright', () => {
+    // FFD8, then an APP1 "Exif" block (big-endian TIFF) with one tag: orientation 6.
+    const tiff = [0x4d, 0x4d, 0x00, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0];
+    const app1 = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff];
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, app1.length + 2, ...app1, 0xff, 0xda, 0, 2]);
+    expect(jpegOrientation(jpeg)).toBe(6);
+    expect(jpegOrientation(Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2]))).toBe(1);
+    expect(jpegOrientation(PHOTO)).toBe(1);
+    expect(jpegOrientation(jpeg.slice(0, 20))).toBe(1);
   });
 
   it('READ-ME-FIRST.txt is five plain lines, and technical-proof has a README', async () => {

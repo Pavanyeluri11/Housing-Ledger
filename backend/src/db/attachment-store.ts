@@ -13,7 +13,7 @@
  * used for the ledger generally.
  */
 import { PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { PutObjectCommand, HeadObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createHash, randomUUID } from 'node:crypto';
 import { ddb, TABLE_NAME } from './client.js';
@@ -27,6 +27,21 @@ export const STAFF_DOCUMENT_MIME_TYPES = new Set(['application/pdf']);
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_ATTACHMENTS_PER_CASE = 10;
 const PRESIGN_EXPIRY_SECONDS = 15 * 60; // PRD section 10: "15 minutes or less"
+/** A base64 SHA-256 digest: 32 bytes is 43 characters plus one "=". */
+const SHA256_BASE64 = /^[A-Za-z0-9+/]{43}=$/;
+
+// The upload bucket uses Object Lock, and S3 refuses any PUT to an Object
+// Lock bucket that carries no Content-MD5 or x-amz-checksum-* header. The
+// browser therefore sends the file's SHA-256, and the presigned URL signs
+// that header so S3 accepts only the exact file that was hashed. This client
+// does not add the SDK's default CRC32 query value, which would describe an
+// empty body rather than the file.
+const presignClient = new S3Client({
+  forcePathStyle: process.env['AWS_S3_FORCE_PATH_STYLE'] === 'true',
+  requestChecksumCalculation: 'WHEN_REQUIRED',
+});
+
+export class InvalidChecksumError extends Error {}
 
 export class UnsupportedMimeTypeError extends Error {}
 export class TooManyAttachmentsError extends Error {}
@@ -34,16 +49,21 @@ export class TooManyAttachmentsError extends Error {}
 export interface PresignUploadInput {
   readonly caseId: string;
   readonly mimeType: string;
+  /** Base64 SHA-256 of the file, worked out by the browser before upload. */
+  readonly checksumSha256: string;
   /** Staff/admin on an org case: PDFs are accepted as well as photos. */
   readonly allowDocuments?: boolean;
 }
 
 export async function presignAttachmentUpload(
   input: PresignUploadInput,
-): Promise<{ attachmentId: string; s3Key: string; uploadUrl: string; expiresInSeconds: number }> {
+): Promise<{ attachmentId: string; s3Key: string; uploadUrl: string; uploadHeaders: Record<string, string>; expiresInSeconds: number }> {
   const isDocument = Boolean(input.allowDocuments) && STAFF_DOCUMENT_MIME_TYPES.has(input.mimeType);
   if (!ACCEPTED_MIME_TYPES.has(input.mimeType) && !isDocument) {
     throw new UnsupportedMimeTypeError(`${input.mimeType} is not accepted; allowed: jpeg, png, heic${input.allowDocuments ? ', pdf' : ''}`);
+  }
+  if (!SHA256_BASE64.test(input.checksumSha256)) {
+    throw new InvalidChecksumError('checksumSha256 must be the base64 SHA-256 of the file');
   }
   const existing = await listAttachmentsForCase(input.caseId);
   if (existing.length >= MAX_ATTACHMENTS_PER_CASE) {
@@ -56,12 +76,16 @@ export async function presignAttachmentUpload(
   const s3Key = `attachments/${input.caseId}/${attachmentId}.${extension}`;
 
   const uploadUrl = await getSignedUrl(
-    s3Client,
-    new PutObjectCommand({ Bucket: UPLOAD_BUCKET, Key: s3Key, ContentType: input.mimeType }),
-    { expiresIn: PRESIGN_EXPIRY_SECONDS },
+    presignClient,
+    new PutObjectCommand({ Bucket: UPLOAD_BUCKET, Key: s3Key, ContentType: input.mimeType, ChecksumSHA256: input.checksumSha256 }),
+    // Kept as a signed header (not a query value): the browser must send it,
+    // and S3 checks it against the bytes it receives.
+    { expiresIn: PRESIGN_EXPIRY_SECONDS, unhoistableHeaders: new Set(['x-amz-checksum-sha256']) },
   );
 
-  return { attachmentId, s3Key, uploadUrl, expiresInSeconds: PRESIGN_EXPIRY_SECONDS };
+  // The browser must send these headers exactly as given.
+  const uploadHeaders = { 'Content-Type': input.mimeType, 'x-amz-checksum-sha256': input.checksumSha256 };
+  return { attachmentId, s3Key, uploadUrl, uploadHeaders, expiresInSeconds: PRESIGN_EXPIRY_SECONDS };
 }
 
 export class AttachmentTooLargeError extends Error {}

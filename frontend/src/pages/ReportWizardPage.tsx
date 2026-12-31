@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { uploadCaseFile } from '../lib/upload';
 import { getTenantCaseContext, resolveTenantCaseContext, setTenantUnlinkedContext } from '../lib/tenant-context';
 import { EmergencyBanner } from '../components/EmergencyBanner';
 import { Field, Checkbox, ErrorSummary, Stepper } from '../components/Field';
@@ -150,11 +151,7 @@ export function ReportWizardPage() {
     update({ status: 'uploading' });
     try {
       const mimeType = photo.file.type || 'image/heic';
-      const presign = await api.post<{ attachmentId: string; s3Key: string; uploadUrl: string }>(`/cases/${caseId}/attachments/presign`, {
-        mimeType,
-      });
-      await fetch(presign.uploadUrl, { method: 'PUT', body: photo.file, headers: { 'Content-Type': mimeType } });
-      await api.post(`/cases/${caseId}/attachments/confirm`, { attachmentId: presign.attachmentId, s3Key: presign.s3Key, mimeType });
+      const presign = await uploadCaseFile(caseId, photo.file, mimeType);
       update({ status: 'checking', attachmentId: presign.attachmentId });
 
       // AC-09: if this call fails/times out, the report has ALREADY been
